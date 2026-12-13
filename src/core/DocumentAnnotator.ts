@@ -1,5 +1,5 @@
-import { generateUUID, debounce, getDocumentType } from '../utils/utils'
-import { toXFDF, fromXFDF } from '../utils/xfdf'
+import { generateUUID, debounce, getDocumentType, type DebouncedFunction } from '../utils/utils'
+import { toXFDF, fromXFDF, type XFDFCommentsState } from '../utils/xfdf'
 import { PDFRenderer } from './PDFRenderer'
 import { ImageRenderer } from './ImageRenderer'
 import { AnnotationCanvas, type LineStyle } from './AnnotationCanvas'
@@ -10,6 +10,7 @@ import type {
   DocumentType,
   AnnotationTool,
   AnnotationMode,
+  ActivityEntry,
   User,
 } from '../types/index'
 
@@ -26,6 +27,19 @@ interface PdfDims {
 }
 
 type Renderer = PDFRenderer | ImageRenderer
+
+interface CachedPageElements {
+  layers:  HTMLElement
+  mediaEl: HTMLElement | null
+}
+
+interface HistorySnapshot {
+  pages:           Array<{ pageIndex: number; jsonStr: string }>
+  commentsJsonStr: string
+  log:             ActivityEntry[]
+}
+
+const PDF_RENDER_CONCURRENCY = 3
 
 export class DocumentAnnotator {
   /** Identity of the user authoring annotations and comments. */
@@ -44,16 +58,21 @@ export class DocumentAnnotator {
   private _activePageIndex  = 0
   private _wheelHandler: ((event: WheelEvent) => void) | null = null
   private _scaleResolver: ((containerWidth: number) => number) | null = null
+  private _resizeObserver: ResizeObserver | null = null
+  private _resizeDebounced: DebouncedFunction<() => Promise<void>> | null = null
+  private _zoomRenderDebounced: DebouncedFunction<(scale: number) => void> | null = null
+  private _pageEls: CachedPageElements[] = []
+  private _loadSeq = 0
 
   private _log:      ActivityLog
   private _canvas:   AnnotationCanvas
   private _comments: CommentManager
 
-  // ── Undo / redo: XFDF snapshot stack ──────────────────────────────
-  // Every annotation event (added / removed) appends the current XFDF
-  // string. `undo()` / `redo()` walk the stack and restore() the chosen
-  // snapshot. Capped at HISTORY_MAX entries to bound memory.
-  private _historyStack:   string[] = []
+  // ── Undo / redo: structured snapshot stack ────────────────────────
+  // Every annotation event (added / removed / modified) captures per-page
+  // serialized Fabric JSON strings (shared by reference when clean) plus
+  // comments and log state. Capped at HISTORY_MAX entries to bound memory.
+  private _historyStack:   HistorySnapshot[] = []
   private _historyIndex                = -1
   private _suppressHistory             = false
   private static readonly HISTORY_MAX  = 50
@@ -217,11 +236,16 @@ export class DocumentAnnotator {
 
   save(): string {
     this._canvas.commitTextEdits()
-    const canvasPages = this._canvas.toJSON()
+    const canvasPages = this._canvas.toJSONWithStrings()
 
-    const pages = canvasPages.map(({ pageIndex, canvasJSON }) => {
+    const pages = canvasPages.map(({ pageIndex, canvasJSON, canvasJSONString }) => {
       const dims = this._getPdfDims(pageIndex)
-      return { pageIndex, pageHPts: dims.heightPts, canvasJSON }
+      return {
+        pageIndex,
+        pageHPts: dims.heightPts,
+        canvasJSON,
+        ...(canvasJSONString !== undefined ? { canvasJSONString } : {}),
+      }
     })
 
     return toXFDF({
@@ -244,6 +268,7 @@ export class DocumentAnnotator {
     } finally {
       this._suppressHistory = false
     }
+    this._emitChange()
   }
 
   // ── Undo / redo public API ────────────────────────────────────────
@@ -258,7 +283,7 @@ export class DocumentAnnotator {
   async undo(): Promise<void> {
     if (!this.canUndo()) return
     this._historyIndex--
-    await this.restore(this._historyStack[this._historyIndex])
+    await this._restoreSnapshot(this._historyStack[this._historyIndex])
     this._emitChange()
   }
 
@@ -266,8 +291,30 @@ export class DocumentAnnotator {
   async redo(): Promise<void> {
     if (!this.canRedo()) return
     this._historyIndex++
-    await this.restore(this._historyStack[this._historyIndex])
+    await this._restoreSnapshot(this._historyStack[this._historyIndex])
     this._emitChange()
+  }
+
+  private async _restoreSnapshot(snap: HistorySnapshot): Promise<void> {
+    this._suppressHistory = true
+    try {
+      await this._canvas.loadFromSnapshots(snap.pages)
+
+      const curLog = this._log.getEvents()
+      const logUnchanged =
+        curLog.length === snap.log.length &&
+        (curLog.length === 0 || curLog[curLog.length - 1] === snap.log[snap.log.length - 1])
+      if (!logUnchanged) {
+        this._log.repopulate(snap.log)
+      }
+
+      if (JSON.stringify(this._comments.toJSON()) !== snap.commentsJsonStr) {
+        const comments = JSON.parse(snap.commentsJsonStr) as XFDFCommentsState
+        this._comments.fromJSON(comments, this._currentScale)
+      }
+    } finally {
+      this._suppressHistory = false
+    }
   }
 
   /**
@@ -280,14 +327,21 @@ export class DocumentAnnotator {
     this._snapshot()
   }
 
-  /** Capture the current document as XFDF and append it to the history stack. */
+  /** Capture the current document state and append it to the history stack. */
   private _snapshot(): void {
     if (this._suppressHistory) return
-    let xml: string
-    try { xml = this.save() } catch { return }
+    let snap: HistorySnapshot
+    try {
+      this._canvas.commitTextEdits()
+      snap = {
+        pages:           this._canvas.getPageSnapshots(),
+        commentsJsonStr: JSON.stringify(this._comments.toJSON()),
+        log:             this._log.getEvents(),
+      }
+    } catch { return }
     // Truncate any redo branch — a new edit invalidates the redo future.
     this._historyStack = this._historyStack.slice(0, this._historyIndex + 1)
-    this._historyStack.push(xml)
+    this._historyStack.push(snap)
     if (this._historyStack.length > DocumentAnnotator.HISTORY_MAX) {
       this._historyStack = this._historyStack.slice(-DocumentAnnotator.HISTORY_MAX)
     }
@@ -307,24 +361,37 @@ export class DocumentAnnotator {
   }
 
   destroy(): void {
+    this._loadSeq++
+    this._resizeDebounced?.cancel()
+    this._zoomRenderDebounced?.cancel()
+    this._resizeObserver?.disconnect()
+    this._resizeObserver = null
+    this._resizeDebounced = null
+    this._zoomRenderDebounced = null
+
     const viewport = document.getElementById(this._opts.viewportId)
     if (viewport && this._wheelHandler) viewport.removeEventListener('wheel', this._wheelHandler)
     this._wheelHandler = null
     this._canvas.destroy()
     if (this._renderer) this._renderer.destroy()
     if (this._blobURL)  URL.revokeObjectURL(this._blobURL)
-    this._comments.clearAll()
+    this._comments.destroy()
+    this._pageEls = []
   }
 
   // ── Private: load ─────────────────────────────────────────────────
 
   private async _load(url: string, type: DocumentType, label: string): Promise<void> {
+    const loadId = ++this._loadSeq
+    this._resizeDebounced?.cancel()
+    this._zoomRenderDebounced?.cancel()
     this._showLoading(true)
     try {
       this._canvas.destroy()
       if (this._renderer) this._renderer.destroy()
       this._comments.clearAll()
       this._baseDims  = []
+      this._pageEls   = []
       this._docType   = type
       this._docLabel  = label
 
@@ -334,6 +401,7 @@ export class DocumentAnnotator {
         const pdfRenderer  = new PDFRenderer()
         this._renderer     = pdfRenderer
         const pageCount    = await pdfRenderer.load(url)
+        if (this._loadSeq !== loadId) return
         this._currentScale = pdfRenderer.getScale(containerW)
         for (let i = 0; i < pageCount; i++) {
           const vp = pdfRenderer.getBaseViewport(i)
@@ -343,27 +411,30 @@ export class DocumentAnnotator {
         const imgRenderer  = new ImageRenderer()
         this._renderer     = imgRenderer
         const dims         = await imgRenderer.load(url)
+        if (this._loadSeq !== loadId) return
         this._currentScale = imgRenderer.getScale(containerW)
         this._baseDims.push({ width: dims.width, height: dims.height })
       }
 
-      await this._buildDOM(label)
+      await this._buildDOM(label, loadId)
+      if (this._loadSeq !== loadId) return
       this._resetHistory()
     } catch (err) {
-      this._showLoading(false)
+      if (this._loadSeq === loadId) this._showLoading(false)
       throw err
     }
   }
 
-  private async _buildDOM(label: string): Promise<void> {
+  private async _buildDOM(label: string, loadId: number): Promise<void> {
     const pagesEl = document.getElementById(this._opts.pagesContainerId)
     if (!pagesEl) return
     pagesEl.innerHTML = ''
+    this._pageEls = []
 
     const multiPage = this._docType === 'pdf' && this._baseDims.length > 1
     const scale     = this._currentScale
 
-    const pdfCanvases: Array<{ pageNum: number; canvasEl: HTMLCanvasElement }> = []
+    const pdfCanvases: Array<{ pageIndex: number; canvasEl: HTMLCanvasElement }> = []
     const frag = document.createDocumentFragment()
 
     for (let i = 0; i < this._baseDims.length; i++) {
@@ -371,18 +442,17 @@ export class DocumentAnnotator {
       const physW = Math.round(bW * scale)
       const physH = Math.round(bH * scale)
 
-      const wrapper = this._createPageWrapper(i, physW, physH, multiPage)
+      const { wrapper, layers, mediaEl, annotCanvas } = this._createPageWrapper(i, physW, physH, multiPage)
       frag.appendChild(wrapper)
+      this._pageEls.push({ layers, mediaEl })
 
-      if (this._docType === 'pdf') {
-        const pdfLayer = wrapper.querySelector('.pdf-layer') as HTMLCanvasElement | null
-        if (pdfLayer) pdfCanvases.push({ pageNum: i + 1, canvasEl: pdfLayer })
+      if (this._docType === 'pdf' && mediaEl instanceof HTMLCanvasElement) {
+        pdfCanvases.push({ pageIndex: i, canvasEl: mediaEl })
       }
 
-      const annotEl = wrapper.querySelector('.annotation-layer') as HTMLCanvasElement | null
-      if (annotEl) this._canvas.createCanvas(annotEl, bW, bH, i, scale)
+      this._canvas.createCanvas(annotCanvas, bW, bH, i, scale)
 
-      wrapper.querySelector('.page-layers')?.addEventListener(
+      layers.addEventListener(
         'mousedown', () => { this._activePageIndex = i }, true
       )
     }
@@ -390,18 +460,15 @@ export class DocumentAnnotator {
     pagesEl.appendChild(frag)
 
     if (pdfCanvases.length > 0 && this._renderer instanceof PDFRenderer) {
-      await this._renderer.renderPage(pdfCanvases[0].pageNum - 1, pdfCanvases[0].canvasEl, scale)
+      await this._renderer.renderPage(pdfCanvases[0].pageIndex, pdfCanvases[0].canvasEl, scale)
+      if (this._loadSeq !== loadId) return
 
       this._showLoading(false)
       this._showEmpty(false)
       this._showViewport(true)
 
       if (pdfCanvases.length > 1) {
-        Promise.all(
-          pdfCanvases.slice(1).map(({ pageNum, canvasEl }) =>
-            (this._renderer as PDFRenderer).renderPage(pageNum - 1, canvasEl, scale)
-          )
-        ).catch(console.error)
+        this._renderPdfPages(pdfCanvases.slice(1), scale, loadId).catch(console.error)
       }
     } else {
       this._showLoading(false)
@@ -432,7 +499,12 @@ export class DocumentAnnotator {
     physW:     number,
     physH:     number,
     showLabel: boolean
-  ): HTMLElement {
+  ): {
+    wrapper:     HTMLElement
+    layers:      HTMLElement
+    mediaEl:     HTMLElement
+    annotCanvas: HTMLCanvasElement
+  } {
     const wrapper = document.createElement('div')
     wrapper.className = 'page-wrapper'
     wrapper.dataset['pageIndex'] = String(pageIndex)
@@ -448,10 +520,12 @@ export class DocumentAnnotator {
     layers.className   = 'page-layers'
     layers.style.cssText = `width:${physW}px;height:${physH}px;overflow:visible;`
 
+    let mediaEl: HTMLElement
     if (this._docType === 'pdf') {
       const pdfCanvas = document.createElement('canvas')
       pdfCanvas.className = 'pdf-layer'
       layers.appendChild(pdfCanvas)
+      mediaEl = pdfCanvas
     } else {
       const imgRenderer = this._renderer as ImageRenderer
       const img = document.createElement('img')
@@ -460,6 +534,7 @@ export class DocumentAnnotator {
       img.style.cssText = `width:${physW}px;height:${physH}px;`
       img.draggable   = false
       layers.appendChild(img)
+      mediaEl = img
     }
 
     const annotCanvas = document.createElement('canvas')
@@ -467,7 +542,7 @@ export class DocumentAnnotator {
     layers.appendChild(annotCanvas)
 
     wrapper.appendChild(layers)
-    return wrapper
+    return { wrapper, layers, mediaEl, annotCanvas }
   }
 
   // ── Private: PDF dims for XFDF ────────────────────────────────────
@@ -494,7 +569,9 @@ export class DocumentAnnotator {
       await this._resizePages(newScale)
     }, 250)
 
-    new ResizeObserver(onResize).observe(panel)
+    this._resizeDebounced = onResize
+    this._resizeObserver  = new ResizeObserver(onResize)
+    this._resizeObserver.observe(panel)
   }
 
   private _bindZoom(): void {
@@ -504,14 +581,12 @@ export class DocumentAnnotator {
     this._wheelHandler = (event: WheelEvent): void => {
       if (!event.ctrlKey || !this._renderer || !this._baseDims.length) return
       event.preventDefault()
-      void this._zoomAt(event, viewport).catch((err: unknown) => {
-        console.error('[DocumentAnnotator] Failed to zoom document:', err)
-      })
+      this._zoomAt(event, viewport)
     }
     viewport.addEventListener('wheel', this._wheelHandler, { passive: false })
   }
 
-  private async _zoomAt(event: WheelEvent, viewport: HTMLElement): Promise<void> {
+  private _zoomAt(event: WheelEvent, viewport: HTMLElement): void {
     const pagesEl = document.getElementById(this._opts.pagesContainerId)
     const pageLayers = document.elementFromPoint(event.clientX, event.clientY)
       ?.closest<HTMLElement>('.page-layers')
@@ -525,7 +600,7 @@ export class DocumentAnnotator {
     const localX = (event.clientX - layersRect.left) / oldScale
     const localY = (event.clientY - layersRect.top) / oldScale
 
-    const render = this._resizePages(newScale)
+    void this._resizePages(newScale, true)
 
     const newLayersRect = pageLayers.getBoundingClientRect()
     viewport.scrollLeft += newLayersRect.left + localX * newScale - event.clientX
@@ -533,47 +608,101 @@ export class DocumentAnnotator {
     try { this._opts.onScaleChange?.(newScale) } catch (err) {
       console.error('[DocumentAnnotator] onScaleChange threw:', err)
     }
-    await render
   }
 
-  private async _resizePages(newScale: number): Promise<void> {
+  private async _resizePages(newScale: number, deferPdfRender = false): Promise<void> {
     this._currentScale = newScale
-    const pagesEl = document.getElementById(this._opts.pagesContainerId)
-    if (!pagesEl) return
+    if (!this._pageEls.length) return
 
     const pdfJobs: Array<{ pageIndex: number; canvasEl: HTMLCanvasElement }> = []
     for (let i = 0; i < this._baseDims.length; i++) {
+      const pageEl = this._pageEls[i]
+      if (!pageEl) continue
       const { width, height } = this._baseDims[i]
-      const wrapper = pagesEl.querySelector(`[data-page-index="${i}"]`)
-      if (!wrapper) continue
+      const physW = `${Math.round(width * newScale)}px`
+      const physH = `${Math.round(height * newScale)}px`
 
-      const layers = wrapper.querySelector('.page-layers') as HTMLElement | null
-      if (layers) {
-        layers.style.width = `${Math.round(width * newScale)}px`
-        layers.style.height = `${Math.round(height * newScale)}px`
-      }
+      pageEl.layers.style.width  = physW
+      pageEl.layers.style.height = physH
 
       if (this._docType === 'pdf') {
-        const canvas = wrapper.querySelector('.pdf-layer') as HTMLCanvasElement | null
-        if (canvas) pdfJobs.push({ pageIndex: i, canvasEl: canvas })
-      } else {
-        const image = wrapper.querySelector('.image-layer') as HTMLElement | null
-        if (image) {
-          image.style.width = `${Math.round(width * newScale)}px`
-          image.style.height = `${Math.round(height * newScale)}px`
+        if (pageEl.mediaEl instanceof HTMLCanvasElement) {
+          if (deferPdfRender) {
+            pageEl.mediaEl.style.width  = physW
+            pageEl.mediaEl.style.height = physH
+          } else {
+            pdfJobs.push({ pageIndex: i, canvasEl: pageEl.mediaEl })
+          }
         }
+      } else if (pageEl.mediaEl) {
+        pageEl.mediaEl.style.width  = physW
+        pageEl.mediaEl.style.height = physH
       }
 
       this._canvas.resize(i, newScale)
     }
 
     this._comments.repositionAll(newScale)
-    const renderer = this._renderer
-    if (pdfJobs.length && renderer instanceof PDFRenderer) {
-      await Promise.all(pdfJobs.map(({ pageIndex, canvasEl }) =>
-        renderer.renderPage(pageIndex, canvasEl, newScale)
-      ))
+    if (this._docType !== 'pdf' || !(this._renderer instanceof PDFRenderer)) return
+
+    if (deferPdfRender) {
+      if (!this._zoomRenderDebounced) {
+        this._zoomRenderDebounced = debounce((scale: number) => {
+          if (this._currentScale !== scale || !(this._renderer instanceof PDFRenderer)) return
+          const jobs: Array<{ pageIndex: number; canvasEl: HTMLCanvasElement }> = []
+          for (let i = 0; i < this._pageEls.length; i++) {
+            const mediaEl = this._pageEls[i]?.mediaEl
+            if (mediaEl instanceof HTMLCanvasElement) jobs.push({ pageIndex: i, canvasEl: mediaEl })
+          }
+          void this._renderPdfPages(jobs, scale, this._loadSeq).catch((err: unknown) => {
+            console.error('[DocumentAnnotator] Failed to render zoomed PDF pages:', err)
+          })
+        }, 120)
+      }
+      this._zoomRenderDebounced(newScale)
+      return
     }
+
+    this._zoomRenderDebounced?.cancel()
+    await this._renderPdfPages(pdfJobs, newScale, this._loadSeq)
+  }
+
+  /**
+   * Render PDF pages with bounded concurrency, prioritising pages closest
+   * to the current viewport scroll position so visible pages sharpen first.
+   */
+  private async _renderPdfPages(
+    jobs: Array<{ pageIndex: number; canvasEl: HTMLCanvasElement }>,
+    scale: number,
+    loadId: number
+  ): Promise<void> {
+    const renderer = this._renderer
+    if (!(renderer instanceof PDFRenderer) || jobs.length === 0) return
+
+    let ordered = jobs
+    const viewport = document.getElementById(this._opts.viewportId)
+    if (viewport && jobs.length > 1) {
+      const center = viewport.scrollTop + viewport.clientHeight / 2
+      ordered = [...jobs]
+        .map((job) => {
+          const layers = this._pageEls[job.pageIndex]?.layers
+          const midY = layers ? layers.offsetTop + layers.offsetHeight / 2 : 0
+          return { job, dist: Math.abs(midY - center) }
+        })
+        .sort((a, b) => a.dist - b.dist)
+        .map((entry) => entry.job)
+    }
+
+    let cursor = 0
+    const workerCount = Math.min(PDF_RENDER_CONCURRENCY, ordered.length)
+    const workers = Array.from({ length: workerCount }, async () => {
+      while (cursor < ordered.length) {
+        if (this._loadSeq !== loadId || this._currentScale !== scale) return
+        const { pageIndex, canvasEl } = ordered[cursor++]
+        await renderer.renderPage(pageIndex, canvasEl, scale)
+      }
+    })
+    await Promise.all(workers)
   }
 
   // ── Private: UI helpers ───────────────────────────────────────────

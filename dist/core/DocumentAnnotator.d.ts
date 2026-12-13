@@ -17,6 +17,11 @@ export declare class DocumentAnnotator {
     private _activePageIndex;
     private _wheelHandler;
     private _scaleResolver;
+    private _resizeObserver;
+    private _resizeDebounced;
+    private _zoomRenderDebounced;
+    private _pageEls;
+    private _loadSeq;
     private _log;
     private _canvas;
     private _comments;
@@ -81,12 +86,13 @@ export declare class DocumentAnnotator {
     undo(): Promise<void>;
     /** Re-apply the next snapshot in the redo branch. No-op if `canRedo()` is false. */
     redo(): Promise<void>;
+    private _restoreSnapshot;
     /**
      * Reset history with the current state as the new baseline. Called after
      * every load to drop snapshots from the previous document.
      */
     private _resetHistory;
-    /** Capture the current document as XFDF and append it to the history stack. */
+    /** Capture the current document state and append it to the history stack. */
     private _snapshot;
     /**
      * Push a notification to consumers that the history stack changed.
@@ -103,6 +109,11 @@ export declare class DocumentAnnotator {
     private _bindZoom;
     private _zoomAt;
     private _resizePages;
+    /**
+     * Render PDF pages with bounded concurrency, prioritising pages closest
+     * to the current viewport scroll position so visible pages sharpen first.
+     */
+    private _renderPdfPages;
     private _viewerWidth;
     private _showEmpty;
     private _showViewport;

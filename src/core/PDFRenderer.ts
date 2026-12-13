@@ -21,6 +21,7 @@ export class PDFRenderer implements IRenderer {
   private _baseViewports: PageViewport[] = []
   private _pdfPages: PDFPageProxy[] = []
   private _renderTasks: Array<ReturnType<PDFPageProxy['render']> | null> = []
+  private _renderedCanvases = new WeakSet<HTMLCanvasElement>()
   private _pageCount = 0
 
   get pageCount(): number { return this._pageCount }
@@ -58,26 +59,46 @@ export class PDFRenderer implements IRenderer {
     const layoutVP = page.getViewport({ scale })
     const cssW     = Math.round(layoutVP.width)
     const cssH     = Math.round(layoutVP.height)
+    const physW    = Math.round(cssW * dpr)
+    const physH    = Math.round(cssH * dpr)
 
-    canvasEl.width  = Math.round(cssW * dpr)
-    canvasEl.height = Math.round(cssH * dpr)
+    // Update CSS box immediately so any previously rendered bitmap scales smoothly
+    // with zero white flash while PDF.js renders the new resolution.
     canvasEl.style.width  = cssW + 'px'
     canvasEl.style.height = cssH + 'px'
 
-    const ctx = canvasEl.getContext('2d')
+    this._renderTasks[pageIndex]?.cancel()
+
+    const alreadyRendered = this._renderedCanvases.has(canvasEl)
+    const targetCanvas    = alreadyRendered ? document.createElement('canvas') : canvasEl
+    targetCanvas.width    = physW
+    targetCanvas.height   = physH
+
+    const ctx = targetCanvas.getContext('2d')
     if (!ctx) return { width: cssW, height: cssH }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
 
-    this._renderTasks[pageIndex]?.cancel()
-
     // pdfjs-dist 5.x requires the `canvas` parameter in addition to canvasContext
-    const task = page.render({ canvasContext: ctx, canvas: canvasEl, viewport: layoutVP })
+    const task = page.render({ canvasContext: ctx, canvas: targetCanvas, viewport: layoutVP })
     this._renderTasks[pageIndex] = task
 
     try {
       await task.promise
+      if (alreadyRendered) {
+        canvasEl.width  = physW
+        canvasEl.height = physH
+        const outCtx = canvasEl.getContext('2d')
+        if (outCtx) {
+          outCtx.setTransform(1, 0, 0, 1, 0, 0)
+          outCtx.drawImage(targetCanvas, 0, 0)
+        }
+      } else {
+        this._renderedCanvases.add(canvasEl)
+      }
     } catch (e: unknown) {
       if ((e as { name?: string })?.name !== 'RenderingCancelledException') throw e
+    } finally {
+      if (this._renderTasks[pageIndex] === task) this._renderTasks[pageIndex] = null
     }
 
     return { width: cssW, height: cssH }

@@ -1,83 +1,96 @@
 import * as e from "pdfjs-dist";
-import { Canvas as t, Circle as n, Ellipse as r, FabricImage as i, IText as a, Line as o, Path as s, PencilBrush as c, Polygon as l, Rect as u } from "fabric";
+import { Canvas as t, Circle as n, Ellipse as r, FabricImage as i, IText as a, Line as o, Path as s, PencilBrush as c, Point as l, Polygon as u, Rect as d } from "fabric";
 //#region src/utils/utils.ts
-function d() {
+function f() {
 	return typeof crypto < "u" && crypto.randomUUID ? crypto.randomUUID() : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (e) => {
 		let t = Math.random() * 16 | 0;
 		return (e === "x" ? t : t & 3 | 8).toString(16);
 	});
 }
-function f(e, t) {
-	let n;
-	return (...r) => {
-		clearTimeout(n), n = setTimeout(() => e(...r), t);
-	};
+function p(e, t) {
+	let n, r = ((...r) => {
+		clearTimeout(n), n = setTimeout(() => {
+			n = void 0, e(...r);
+		}, t);
+	});
+	return r.cancel = () => {
+		n !== void 0 && (clearTimeout(n), n = void 0);
+	}, r;
 }
-function p(e) {
+var m = {
+	"&": "&amp;",
+	"<": "&lt;",
+	">": "&gt;",
+	"\"": "&quot;",
+	"'": "&#39;"
+};
+function h(e) {
+	return e.replace(/[&<>"']/g, (e) => m[e]);
+}
+function g(e) {
 	return new Date(e).toLocaleTimeString();
 }
-function m(e) {
+function _(e) {
 	if (!e) return null;
 	let t = e.toLowerCase();
 	return t.includes("pdf") || t.endsWith(".pdf") ? "pdf" : t.match(/\.(png|jpg|jpeg|gif|webp|svg|bmp)$/) || t.startsWith("image/") ? "image" : null;
 }
-function h(e) {
+function v(e) {
 	let t = new Date(e), n = (e, t = 2) => String(e).padStart(t, "0");
 	return `D:${t.getFullYear()}${n(t.getMonth() + 1)}${n(t.getDate())}${n(t.getHours())}${n(t.getMinutes())}${n(t.getSeconds())}`;
 }
-function g(e) {
+function y(e) {
 	if (!e) return Date.now();
 	let t = e.match(/^D:(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})/);
 	return t ? (/* @__PURE__ */ new Date(`${t[1]}-${t[2]}-${t[3]}T${t[4]}:${t[5]}:${t[6]}`)).getTime() : new Date(e).getTime() || Date.now();
 }
 //#endregion
 //#region src/utils/xfdf.ts
-var _ = "http://ns.adobe.com/xfdf/", v = "http://xfdf-annotator.example.com/ext/1.0";
-function y(e) {
-	return String(e ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
-function b(e) {
-	return Math.round(e * 100) / 100;
-}
-function x(e, t) {
-	return t - e;
-}
-function S(e, t, n, r, i) {
-	let a = Math.min(e, n), o = Math.max(e, n), s = Math.min(t, r), c = Math.max(t, r);
-	return `${b(a)},${b(x(c, i))},${b(o)},${b(x(s, i))}`;
-}
-function C(e, t, n) {
-	return `${b(e)},${b(x(t, n))}`;
+var b = "http://ns.adobe.com/xfdf/", x = "http://xfdf-annotator.example.com/ext/1.0", S = {
+	"&": "&amp;",
+	"<": "&lt;",
+	">": "&gt;",
+	"\"": "&quot;"
+};
+function C(e) {
+	return String(e ?? "").replace(/[&<>"]/g, (e) => S[e]);
 }
 function w(e) {
-	let t = new Date(e), n = (e, t = 2) => String(e).padStart(t, "0");
-	return `D:${t.getFullYear()}${n(t.getMonth() + 1)}${n(t.getDate())}${n(t.getHours())}${n(t.getMinutes())}${n(t.getSeconds())}`;
+	return `<![CDATA[${e.includes("]]>") ? e.replace(/]]>/g, "]]]]><![CDATA[>") : e}]]>`;
 }
 function T(e) {
-	if (!e) return Date.now();
-	let t = e.match(/^D:(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})/);
-	return t ? (/* @__PURE__ */ new Date(`${t[1]}-${t[2]}-${t[3]}T${t[4]}:${t[5]}:${t[6]}`)).getTime() : new Date(e).getTime() || Date.now();
+	return Math.round(e * 100) / 100;
 }
 function E(e, t) {
-	let n = y(e.stroke ?? "#000000"), r = b(e.strokeWidth ?? 1), i = w(e.timestamp ?? Date.now()), a = ` page="${t}" name="${y(e.objectId ?? "")}" date="${i}" color="${n}" width="${r}"`;
-	return e.opacity != null && e.opacity < 1 && (a += ` opacity="${b(e.opacity)}"`), a;
+	return t - e;
 }
-function D(e, t) {
+function D(e, t, n, r, i) {
+	let a = Math.min(e, n), o = Math.max(e, n), s = Math.min(t, r), c = Math.max(t, r);
+	return `${T(a)},${T(E(c, i))},${T(o)},${T(E(s, i))}`;
+}
+function O(e, t, n) {
+	return `${T(e)},${T(E(t, n))}`;
+}
+function k(e, t) {
+	let n = C(e.stroke ?? "#000000"), r = T(e.strokeWidth ?? 1), i = v(e.timestamp ?? Date.now()), a = ` page="${t}" name="${C(e.objectId ?? "")}" date="${i}" color="${n}" width="${r}"`;
+	return e.opacity != null && e.opacity < 1 && (a += ` opacity="${T(e.opacity)}"`), a;
+}
+function A(e, t) {
 	if (!e.path) return "";
 	let n = [];
 	for (let r of e.path) switch (r[0]) {
 		case "M":
 		case "L":
-			n.push(C(r[1], r[2], t));
+			n.push(O(r[1], r[2], t));
 			break;
 		case "Q":
-			n.push(C(r[3], r[4], t));
+			n.push(O(r[3], r[4], t));
 			break;
-		case "C": n.push(C(r[5], r[6], t));
+		case "C": n.push(O(r[5], r[6], t));
 	}
 	return n.join(";");
 }
-function O(e) {
+function j(e) {
 	let t = e.left ?? 0, n = e.top ?? 0, r = e.width ?? 0, i = e.height ?? 0;
 	return {
 		x1: t,
@@ -86,80 +99,84 @@ function O(e) {
 		y2: n + i
 	};
 }
-function k(e, t, n) {
-	let r = E(e, t);
+function M(e, t, n) {
+	let r = k(e, t);
 	switch (e.tool) {
 		case "freehand": {
-			let t = D(e, n);
+			let t = A(e, n);
 			if (!t) return "";
-			let i = O(e);
-			return `<ink${r} rect="${S(i.x1, i.y1, i.x2, i.y2, n)}"><gesture>${y(t)}</gesture></ink>`;
+			let i = j(e);
+			return `<ink${r} rect="${D(i.x1, i.y1, i.x2, i.y2, n)}"><gesture>${C(t)}</gesture></ink>`;
 		}
 		case "rectangle": {
 			let t = e.left ?? 0, i = e.top ?? 0, a = e.width ?? 0, o = e.height ?? 0;
-			return `<square${r} rect="${S(t, i, t + a, i + o, n)}"/>`;
+			return `<square${r} rect="${D(t, i, t + a, i + o, n)}"/>`;
 		}
 		case "circle": {
 			let t = e.left ?? 0, i = e.top ?? 0;
-			return `<circle${r} rect="${S(t, i, t + (e.rx ?? 0) * 2, i + (e.ry ?? 0) * 2, n)}"/>`;
+			return `<circle${r} rect="${D(t, i, t + (e.rx ?? 0) * 2, i + (e.ry ?? 0) * 2, n)}"/>`;
 		}
 		case "line": {
 			let t = (e.left ?? 0) + (e.x1 ?? 0), i = (e.top ?? 0) + (e.y1 ?? 0), a = (e.left ?? 0) + (e.x2 ?? 0), o = (e.top ?? 0) + (e.y2 ?? 0);
-			return `<line${r} rect="${S(t, i, a, o, n)}" l1="${C(t, i, n)}" l2="${C(a, o, n)}"/>`;
+			return `<line${r} rect="${D(t, i, a, o, n)}" l1="${O(t, i, n)}" l2="${O(a, o, n)}"/>`;
 		}
 		case "arrow": {
-			let t = O(e), i = D(e, n);
-			return `<polyline${r} rect="${S(t.x1, t.y1, t.x2, t.y2, n)}" vertices="${y(i)}"><lineending>None;OpenArrow</lineending></polyline>`;
+			let t = j(e), i = A(e, n);
+			return `<polyline${r} rect="${D(t.x1, t.y1, t.x2, t.y2, n)}" vertices="${C(i)}"><lineending>None;OpenArrow</lineending></polyline>`;
 		}
 		case "polygon": {
 			if (!e.points?.length) return "";
-			let t = e.left ?? 0, i = e.top ?? 0, a = e.points.map((e) => C(e.x + t, e.y + i, n)).join(";"), o = e.points.map((e) => e.x + t), s = e.points.map((e) => e.y + i);
-			return `<polygon${r} rect="${S(Math.min(...o), Math.min(...s), Math.max(...o), Math.max(...s), n)}" vertices="${y(a)}"/>`;
+			let t = e.left ?? 0, i = e.top ?? 0, a = Infinity, o = Infinity, s = -Infinity, c = -Infinity, l = [];
+			for (let r of e.points) {
+				let e = r.x + t, u = r.y + i;
+				e < a && (a = e), e > s && (s = e), u < o && (o = u), u > c && (c = u), l.push(O(e, u, n));
+			}
+			return `<polygon${r} rect="${D(a, o, s, c, n)}" vertices="${l.join(";")}"/>`;
 		}
 		case "text": {
 			let t = e.fontSize ?? 14, i = (e.width ?? 100) + 20, a = (e.height ?? t * 1.4) + 10, o = e.left ?? 0, s = e.top ?? 0;
-			return `<freetext${r} rect="${S(o, s, o + i, s + a, n)}"><contents>${y(e.text ?? "")}</contents><defaultappearance>/Helvetica ${t} Tf</defaultappearance></freetext>`;
+			return `<freetext${r} rect="${D(o, s, o + i, s + a, n)}"><contents>${C(e.text ?? "")}</contents><defaultappearance>/Helvetica ${t} Tf</defaultappearance></freetext>`;
 		}
 		default: return "";
 	}
 }
-function A({ docId: e, pages: t, comments: n, log: r }) {
+function N({ docId: e, pages: t, comments: n, log: r }) {
 	let i = [];
-	i.push("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"), i.push(`<xfdf xmlns="${_}" xmlns:ext="${v}" xml:space="preserve">`), i.push(`<f href="${y(e ?? "")}"/>`), i.push("<annots>");
+	i.push("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"), i.push(`<xfdf xmlns="${b}" xmlns:ext="${x}" xml:space="preserve">`), i.push(`<f href="${C(e ?? "")}"/>`), i.push("<annots>");
 	for (let { pageIndex: e, pageHPts: n, canvasJSON: r } of t) if (r?.objects) for (let t of r.objects) {
-		let r = k(t, e, n);
+		let r = M(t, e, n);
 		r && i.push(r);
 	}
 	i.push("</annots>"), i.push("<ext:canvas-data>");
-	for (let { pageIndex: e, canvasJSON: n } of t) {
-		if (!n) continue;
-		let t = JSON.stringify(n);
-		i.push(`<ext:page index="${e}"><![CDATA[${t}]]></ext:page>`);
+	for (let { pageIndex: e, canvasJSON: n, canvasJSONString: r } of t) {
+		if (!n && r === void 0) continue;
+		let t = r ?? JSON.stringify(n);
+		i.push(`<ext:page index="${e}">${w(t)}</ext:page>`);
 	}
 	if (i.push("</ext:canvas-data>"), n) {
 		i.push(`<ext:comments counter="${n.counter ?? 0}">`);
 		for (let e of n.comments ?? []) {
-			i.push(`<ext:comment id="${y(e.id)}" page="${e.pageIndex}" baseX="${b(e.baseX)}" baseY="${b(e.baseY)}" number="${e.number}" resolved="${+!!e.resolved}">`);
+			i.push(`<ext:comment id="${C(e.id)}" page="${e.pageIndex}" baseX="${T(e.baseX)}" baseY="${T(e.baseY)}" number="${e.number}" resolved="${+!!e.resolved}">`);
 			for (let t of e.messages) {
-				let e = t.userName ? ` userName="${y(t.userName)}"` : "";
-				i.push(`<ext:message id="${y(t.id)}" userId="${y(t.userId)}"${e} timestamp="${w(t.timestamp)}">${y(t.text)}</ext:message>`);
+				let e = t.userName ? ` userName="${C(t.userName)}"` : "";
+				i.push(`<ext:message id="${C(t.id)}" userId="${C(t.userId)}"${e} timestamp="${v(t.timestamp)}">${C(t.text)}</ext:message>`);
 			}
 			i.push("</ext:comment>");
 		}
 		i.push("</ext:comments>");
 	}
-	return r?.length && i.push(`<ext:log><![CDATA[${JSON.stringify(r)}]]></ext:log>`), i.push("</xfdf>"), i.join("\n");
+	return r?.length && i.push(`<ext:log>${w(JSON.stringify(r))}</ext:log>`), i.push("</xfdf>"), i.join("\n");
 }
-function j(e) {
+function P(e) {
 	let t = new DOMParser().parseFromString(e, "application/xml"), n = t.querySelector("parsererror");
 	if (n) throw Error("XFDF parse error: " + (n.textContent ?? "").slice(0, 200));
 	let r = {
 		pages: [],
 		comments: null,
 		log: []
-	}, i = t.getElementsByTagNameNS(v, "canvas-data")[0];
+	}, i = t.getElementsByTagNameNS(x, "canvas-data")[0];
 	if (i) {
-		let e = i.getElementsByTagNameNS(v, "page");
+		let e = i.getElementsByTagNameNS(x, "page");
 		for (let t of e) {
 			let e = parseInt(t.getAttribute("index") ?? "0", 10);
 			try {
@@ -170,17 +187,17 @@ function j(e) {
 			} catch {}
 		}
 	}
-	let a = t.getElementsByTagNameNS(v, "comments")[0];
+	let a = t.getElementsByTagNameNS(x, "comments")[0];
 	if (a) {
 		let e = parseInt(a.getAttribute("counter") ?? "0", 10), t = [];
-		for (let e of a.getElementsByTagNameNS(v, "comment")) {
+		for (let e of a.getElementsByTagNameNS(x, "comment")) {
 			let n = [];
-			for (let t of e.getElementsByTagNameNS(v, "message")) n.push({
+			for (let t of e.getElementsByTagNameNS(x, "message")) n.push({
 				id: t.getAttribute("id"),
 				userId: t.getAttribute("userId"),
 				userName: t.getAttribute("userName"),
 				text: t.textContent,
-				timestamp: T(t.getAttribute("timestamp"))
+				timestamp: y(t.getAttribute("timestamp"))
 			});
 			t.push({
 				id: e.getAttribute("id"),
@@ -197,14 +214,14 @@ function j(e) {
 			comments: t
 		};
 	}
-	let o = t.getElementsByTagNameNS(v, "log")[0];
+	let o = t.getElementsByTagNameNS(x, "log")[0];
 	if (o) try {
 		r.log = JSON.parse(o.textContent ?? "");
 	} catch {}
-	return r.pages.length === 0 && (r.pages = M(t)), r;
+	return r.pages.length === 0 && (r.pages = F(t)), r;
 }
-function M(e) {
-	let t = e.getElementsByTagNameNS(_, "annots")[0];
+function F(e) {
+	let t = e.getElementsByTagNameNS(b, "annots")[0];
 	if (!t) return [];
 	let n = Object.create(null);
 	function r(e) {
@@ -218,7 +235,7 @@ function M(e) {
 			stroke: e.getAttribute("color") ?? "#e74c3c",
 			strokeWidth: parseFloat(e.getAttribute("width") ?? "2"),
 			objectId: e.getAttribute("name") ?? "",
-			timestamp: T(e.getAttribute("date"))
+			timestamp: y(e.getAttribute("date"))
 		};
 	}
 	function a(e) {
@@ -267,7 +284,13 @@ function M(e) {
 				});
 				break;
 			case "line": {
-				let t = (e) => e ? e.split(",").map(Number) : null, n = t(e.getAttribute("l1")), r = t(e.getAttribute("l2"));
+				let t = (e) => {
+					if (!e) return null;
+					let t = e.indexOf(",");
+					if (t === -1) return null;
+					let n = Number(e.slice(0, t)), r = Number(e.slice(t + 1));
+					return Number.isFinite(n) && Number.isFinite(r) ? [n, r] : null;
+				}, n = t(e.getAttribute("l1")), r = t(e.getAttribute("l2"));
 				n && r && u.objects.push({
 					...s,
 					tool: "line",
@@ -281,7 +304,7 @@ function M(e) {
 				break;
 			}
 			case "freetext": {
-				let t = e.getElementsByTagNameNS(_, "contents")[0];
+				let t = e.getElementsByTagNameNS(b, "contents")[0];
 				u.objects.push({
 					...s,
 					tool: "text",
@@ -293,15 +316,9 @@ function M(e) {
 				break;
 			}
 			case "ink": {
-				let t = e.getElementsByTagNameNS(_, "gesture")[0];
+				let t = e.getElementsByTagNameNS(b, "gesture")[0];
 				if (!t) break;
-				let n = (t.textContent ?? "").split(";").map((e) => {
-					let [t, n] = e.split(",").map(Number);
-					return {
-						x: t,
-						y: l.estH - n
-					};
-				}).filter((e) => !isNaN(e.x));
+				let n = I(t.textContent ?? "", l.estH);
 				if (n.length < 2) break;
 				u.objects.push({
 					...s,
@@ -323,13 +340,7 @@ function M(e) {
 			case "polygon": {
 				let t = e.getAttribute("vertices");
 				if (!t) break;
-				let n = t.split(";").map((e) => {
-					let [t, n] = e.split(",").map(Number);
-					return {
-						x: t,
-						y: l.estH - n
-					};
-				}).filter((e) => !isNaN(e.x));
+				let n = I(t, l.estH);
 				n.length >= 3 && u.objects.push({
 					...s,
 					tool: "polygon",
@@ -346,20 +357,34 @@ function M(e) {
 		canvasJSON: t
 	}));
 }
+function I(e, t) {
+	let n = [];
+	for (let r of e.split(";")) {
+		let e = r.indexOf(",");
+		if (e === -1) continue;
+		let i = Number(r.slice(0, e)), a = Number(r.slice(e + 1));
+		Number.isFinite(i) && Number.isFinite(a) && n.push({
+			x: i,
+			y: t - a
+		});
+	}
+	return n;
+}
 //#endregion
 //#region src/core/PDFRenderer.ts
-var N = `https://unpkg.com/pdfjs-dist@${e.version}/build/pdf.worker.min.mjs`, P = class {
+var L = `https://unpkg.com/pdfjs-dist@${e.version}/build/pdf.worker.min.mjs`, R = class {
 	_task = null;
 	_pdf = null;
 	_baseViewports = [];
 	_pdfPages = [];
 	_renderTasks = [];
+	_renderedCanvases = /* @__PURE__ */ new WeakSet();
 	_pageCount = 0;
 	get pageCount() {
 		return this._pageCount;
 	}
 	async load(t) {
-		e.GlobalWorkerOptions.workerSrc || (e.GlobalWorkerOptions.workerSrc = N);
+		e.GlobalWorkerOptions.workerSrc || (e.GlobalWorkerOptions.workerSrc = L);
 		let n = e.getDocument({
 			url: t,
 			cMapPacked: !0
@@ -372,24 +397,32 @@ var N = `https://unpkg.com/pdfjs-dist@${e.version}/build/pdf.worker.min.mjs`, P 
 			width: 0,
 			height: 0
 		};
-		let a = window.devicePixelRatio || 1, o = i.getViewport({ scale: r }), s = Math.round(o.width), c = Math.round(o.height);
-		t.width = Math.round(s * a), t.height = Math.round(c * a), t.style.width = s + "px", t.style.height = c + "px";
-		let l = t.getContext("2d");
-		if (!l) return {
+		let a = window.devicePixelRatio || 1, o = i.getViewport({ scale: r }), s = Math.round(o.width), c = Math.round(o.height), l = Math.round(s * a), u = Math.round(c * a);
+		t.style.width = s + "px", t.style.height = c + "px", this._renderTasks[e]?.cancel();
+		let d = this._renderedCanvases.has(t), f = d ? document.createElement("canvas") : t;
+		f.width = l, f.height = u;
+		let p = f.getContext("2d");
+		if (!p) return {
 			width: s,
 			height: c
 		};
-		l.setTransform(a, 0, 0, a, 0, 0), this._renderTasks[e]?.cancel();
-		let u = i.render({
-			canvasContext: l,
-			canvas: t,
+		p.setTransform(a, 0, 0, a, 0, 0);
+		let m = i.render({
+			canvasContext: p,
+			canvas: f,
 			viewport: o
 		});
-		this._renderTasks[e] = u;
+		this._renderTasks[e] = m;
 		try {
-			await u.promise;
+			if (await m.promise, d) {
+				t.width = l, t.height = u;
+				let e = t.getContext("2d");
+				e && (e.setTransform(1, 0, 0, 1, 0, 0), e.drawImage(f, 0, 0));
+			} else this._renderedCanvases.add(t);
 		} catch (e) {
 			if (e?.name !== "RenderingCancelledException") throw e;
+		} finally {
+			this._renderTasks[e] === m && (this._renderTasks[e] = null);
 		}
 		return {
 			width: s,
@@ -418,7 +451,7 @@ var N = `https://unpkg.com/pdfjs-dist@${e.version}/build/pdf.worker.min.mjs`, P 
 	destroy() {
 		this._renderTasks.forEach((e) => e?.cancel()), this._task &&= (this._task.destroy(), null), this._pdf = null, this._baseViewports = [], this._pdfPages = [], this._renderTasks = [], this._pageCount = 0;
 	}
-}, F = class {
+}, z = class {
 	naturalWidth = 0;
 	naturalHeight = 0;
 	url = null;
@@ -460,39 +493,64 @@ var N = `https://unpkg.com/pdfjs-dist@${e.version}/build/pdf.worker.min.mjs`, P 
 	destroy() {
 		this.url = null, this.naturalWidth = 0, this.naturalHeight = 0;
 	}
-}, I = [
+}, B = [
 	"objectId",
 	"createdBy",
 	"timestamp",
 	"actionType",
 	"tool",
 	"pageIndex"
-], L = 4, R = 14, z = 6;
-function B(e, t, n, r, i, a, o) {
+], V = 4, H = 14, U = 6;
+function W(e, t, n, r, i, a, o) {
 	let s = r - t, c = i - n, l = Math.max(1, Math.round(Math.hypot(s, c) / (a * 2)));
 	for (let r = 1; r <= l; r++) {
 		let i = r / l, u = (t + i * s).toFixed(2), d = (n + i * c).toFixed(2);
 		e.push(`A ${a} ${a} 0 0 ${o} ${u} ${d}`);
 	}
 }
-function V(e, t, n = z) {
+function G(e, t, n = U) {
 	let r = ["M 0 0"];
-	return B(r, 0, 0, e, 0, n, 0), B(r, e, 0, e, t, n, 0), B(r, e, t, 0, t, n, 0), B(r, 0, t, 0, 0, n, 0), r.push("Z"), r.join(" ");
+	return W(r, 0, 0, e, 0, n, 0), W(r, e, 0, e, t, n, 0), W(r, e, t, 0, t, n, 0), W(r, 0, t, 0, 0, n, 0), r.push("Z"), r.join(" ");
 }
-function H(e, t, n = z) {
+function K(e, t, n = U) {
 	let r = ["M 0 0"];
-	return B(r, 0, 0, e, t, n, 1), r.join(" ");
+	return W(r, 0, 0, e, t, n, 1), r.join(" ");
 }
-function U(e, t = z) {
+function q(e) {
+	let t = Infinity, n = -Infinity, r = Infinity, i = -Infinity;
+	for (let a of e) a.x < t && (t = a.x), a.x > n && (n = a.x), a.y < r && (r = a.y), a.y > i && (i = a.y);
+	return {
+		minX: t,
+		maxX: n,
+		minY: r,
+		maxY: i
+	};
+}
+function J(e, t) {
+	let n = t.x - e.x, r = t.y - e.y;
+	return {
+		left: n >= 0 ? e.x : t.x,
+		top: r >= 0 ? e.y : t.y,
+		width: Math.abs(n),
+		height: Math.abs(r)
+	};
+}
+function Y(e, t) {
+	let n = Math.abs(t.x - e.x), r = Math.abs(t.y - e.y);
+	return {
+		left: e.x - n,
+		top: e.y - r,
+		rx: n,
+		ry: r
+	};
+}
+function X(e, t = q(e), n = U) {
 	if (e.length < 2) return "";
-	let n = Math.min(...e.map((e) => e.x)), r = Math.min(...e.map((e) => e.y)), i = e.map((e) => ({
-		x: e.x - n,
-		y: e.y - r
-	})), a = [`M ${i[0].x.toFixed(2)} ${i[0].y.toFixed(2)}`];
-	for (let e = 0; e < i.length - 1; e++) B(a, i[e].x, i[e].y, i[e + 1].x, i[e + 1].y, t, 0);
-	return B(a, i[i.length - 1].x, i[i.length - 1].y, i[0].x, i[0].y, t, 0), a.push("Z"), a.join(" ");
+	let { minX: r, minY: i } = t, a = [`M ${(e[0].x - r).toFixed(2)} ${(e[0].y - i).toFixed(2)}`];
+	for (let t = 0; t < e.length - 1; t++) W(a, e[t].x - r, e[t].y - i, e[t + 1].x - r, e[t + 1].y - i, n, 0);
+	return W(a, e[e.length - 1].x - r, e[e.length - 1].y - i, e[0].x - r, e[0].y - i, n, 0), a.push("Z"), a.join(" ");
 }
-var W = class {
+var Z = class {
 	user;
 	onEvent;
 	onCommentPlace;
@@ -502,6 +560,7 @@ var W = class {
 	_pages;
 	_dirtyPages;
 	_jsonCache;
+	_jsonStrCache;
 	currentTool = "select";
 	strokeColor = "#e74c3c";
 	strokeWidth = 3;
@@ -511,7 +570,7 @@ var W = class {
 	dashArray = [];
 	lineStyle = "solid";
 	constructor({ user: e, onEvent: t, onCommentPlace: n }) {
-		this.user = e, this.onEvent = t, this.onCommentPlace = n ?? (() => {}), this._pages = [], this._dirtyPages = /* @__PURE__ */ new Set(), this._jsonCache = /* @__PURE__ */ new Map();
+		this.user = e, this.onEvent = t, this.onCommentPlace = n ?? (() => {}), this._pages = [], this._dirtyPages = /* @__PURE__ */ new Set(), this._jsonCache = /* @__PURE__ */ new Map(), this._jsonStrCache = /* @__PURE__ */ new Map();
 	}
 	createCanvas(e, n, r, i, a) {
 		let o = Math.round(n * a), s = Math.round(r * a), c = new t(e, {
@@ -545,23 +604,25 @@ var W = class {
 		n && (n.fc.setZoom(t), n.fc.setDimensions({
 			width: Math.round(n.baseW * t),
 			height: Math.round(n.baseH * t)
-		}), n.fc.renderAll());
+		}));
 	}
 	_outsidePointerHandler = null;
 	_bindOutsideCommit() {
 		this._outsidePointerHandler || (this._outsidePointerHandler = (e) => {
 			let t = e.target;
 			this._pages.forEach((e) => {
-				!e || t && e.fc.wrapperEl.contains(t) || (e.fc.getObjects().forEach((e) => {
-					e instanceof a && e.isEditing && e.exitEditing();
-				}), e.fc.renderAll());
+				if (!e || t && e.fc.wrapperEl.contains(t)) return;
+				let n = !1;
+				e.fc.getObjects().forEach((e) => {
+					e instanceof a && e.isEditing && (e.exitEditing(), n = !0);
+				}), n && e.fc.renderAll();
 			});
 		}, document.addEventListener("pointerdown", this._outsidePointerHandler, !0));
 	}
 	destroy() {
 		this._outsidePointerHandler &&= (document.removeEventListener("pointerdown", this._outsidePointerHandler, !0), null), this._pages.forEach((e) => {
 			e && (e._keyHandler && document.removeEventListener("keydown", e._keyHandler), e.fc.dispose());
-		}), this._pages = [], this._dirtyPages = /* @__PURE__ */ new Set(), this._jsonCache = /* @__PURE__ */ new Map();
+		}), this._pages = [], this._dirtyPages = /* @__PURE__ */ new Set(), this._jsonCache = /* @__PURE__ */ new Map(), this._jsonStrCache = /* @__PURE__ */ new Map();
 	}
 	setTool(e) {
 		this.commitTextEdits(), this.currentTool = e, this._pages.forEach((e) => {
@@ -582,7 +643,7 @@ var W = class {
 			let r = t.fc.getObjects().filter((e) => !e._helper);
 			r.length && (t.fc.remove(...r), t.fc.discardActiveObject(), t.fc.renderAll(), this._markDirty(n), e += r.length);
 		}), e !== 0 && this.onEvent({
-			id: d(),
+			id: f(),
 			description: `Erased all ${e} annotations`,
 			action: "removed",
 			tool: "erase-all",
@@ -593,9 +654,11 @@ var W = class {
 	}
 	commitTextEdits() {
 		this._pages.forEach((e) => {
-			e?.fc.getObjects().forEach((e) => {
-				e instanceof a && e.isEditing && e.exitEditing();
-			});
+			if (!e) return;
+			let t = !1;
+			e.fc.getObjects().forEach((e) => {
+				e instanceof a && e.isEditing && (e.exitEditing(), t = !0);
+			}), t && e.fc.renderAll();
 		});
 	}
 	setColor(e) {
@@ -645,18 +708,12 @@ var W = class {
 		});
 	}
 	insertImage(e, t) {
-		let n = this._pages[t];
-		if (n) {
-			if (typeof e == "string") this._placeImage(e, n, t);
-			else {
-				let r = new FileReader();
-				r.onload = (e) => {
-					this._placeImage(e.target?.result, n, t);
-				}, r.onerror = () => console.error("Failed to read image file"), r.readAsDataURL(e);
-			}
-		}
+		this._insertImage(e, t);
 	}
 	insertImageAt(e, t, n, r) {
+		this._insertImage(e, t, n, r);
+	}
+	_insertImage(e, t, n, r) {
 		let i = this._pages[t];
 		if (i) {
 			if (typeof e == "string") this._placeImage(e, i, t, n, r);
@@ -676,56 +733,92 @@ var W = class {
 			o.set({
 				left: r === void 0 ? (t.baseW - c) / 2 : r - c / 2,
 				top: a === void 0 ? (t.baseH - l) / 2 : a - l / 2
-			}), this._attachMeta(o, "image", n), o.selectable = this.mode === "edit" && this.currentTool === "select", o.evented = this.mode === "edit", t.fc.add(o), t.fc.setActiveObject(o), t.fc.renderAll();
-			let u = o, f = {
-				id: u.objectId ?? d(),
-				description: `Inserted image on page ${n + 1}`,
-				action: "added",
-				tool: "image",
-				userId: this.user.id,
-				userName: this.user.displayName,
-				timestamp: u.timestamp ?? Date.now(),
-				pageIndex: n
-			};
-			u.objectId !== void 0 && (f.objectId = u.objectId), this.onEvent(f);
+			}), this._attachMeta(o, "image", n), o.selectable = this.mode === "edit" && this.currentTool === "select", o.evented = this.mode === "edit" && (this.currentTool === "select" || this.currentTool === "eraser"), t.fc.add(o), t.fc.setActiveObject(o), t.fc.renderAll(), this._fireEvent("added", "image", o, n, `Inserted image on page ${n + 1}`);
 		} catch (e) {
 			console.error("Failed to load image:", e);
 		}
 	}
+	_getPageJSON(e, t) {
+		if (!this._dirtyPages.has(e) && this._jsonCache.has(e)) return this._jsonCache.get(e);
+		let n = t.fc.toObject(B);
+		return this._jsonCache.set(e, n), this._jsonStrCache.delete(e), this._dirtyPages.delete(e), n;
+	}
+	_getPageJSONString(e, t) {
+		let n = this._getPageJSON(e, t), r = this._jsonStrCache.get(e);
+		return r === void 0 && (r = JSON.stringify(n), this._jsonStrCache.set(e, r)), r;
+	}
 	toJSON() {
+		return this._pages.map((e, t) => e ? {
+			pageIndex: t,
+			canvasJSON: this._getPageJSON(t, e)
+		} : {
+			pageIndex: t,
+			canvasJSON: null
+		});
+	}
+	toJSONWithStrings() {
 		return this._pages.map((e, t) => {
 			if (!e) return {
 				pageIndex: t,
 				canvasJSON: null
 			};
-			if (!this._dirtyPages.has(t) && this._jsonCache.has(t)) return {
+			let n = this._getPageJSONString(t, e);
+			return {
 				pageIndex: t,
-				canvasJSON: this._jsonCache.get(t) ?? null
-			};
-			let n = e.fc.toObject(I);
-			return this._jsonCache.set(t, n), this._dirtyPages.delete(t), {
-				pageIndex: t,
-				canvasJSON: n
+				canvasJSON: this._jsonCache.get(t) ?? null,
+				canvasJSONString: n
 			};
 		});
 	}
-	async loadFromData(e) {
-		this._dirtyPages.clear(), this._jsonCache.clear();
-		let t = e.map(async ({ pageIndex: e, canvasJSON: t }) => {
-			if (!t) return;
-			let n = this._pages[e];
-			if (!n) return;
-			await n.fc.loadFromJSON(t, (e, t) => {
-				t && I.forEach((n) => {
-					e[n] !== void 0 && (t[n] = e[n]);
-				});
+	getPageSnapshots() {
+		let e = [];
+		for (let t = 0; t < this._pages.length; t++) {
+			let n = this._pages[t];
+			n && e.push({
+				pageIndex: t,
+				jsonStr: this._getPageJSONString(t, n)
 			});
-			let r = this.mode === "edit";
-			n.fc.getObjects().forEach((e) => {
-				e.selectable = r && this.currentTool === "select", e.evented = r;
-			}), n.fc.renderAll(), this._jsonCache.set(e, t);
+		}
+		return e;
+	}
+	async _loadPageJSON(e, t, n, r) {
+		await e.fc.loadFromJSON(n, (e, t) => {
+			t && B.forEach((n) => {
+				e[n] !== void 0 && (t[n] = e[n]);
+			});
+		}), this._syncObjectInteractivity(e.fc), e.fc.renderAll(), this._jsonCache.set(t, n), r === void 0 ? this._jsonStrCache.delete(t) : this._jsonStrCache.set(t, r), this._dirtyPages.delete(t);
+	}
+	_clearOmittedPages(e) {
+		for (let t = 0; t < this._pages.length; t++) {
+			if (e.has(t)) continue;
+			let n = this._pages[t];
+			n && (n.fc.getObjects().length > 0 && (n.fc.clear(), n.fc.renderAll()), this._dirtyPages.delete(t), this._jsonCache.delete(t), this._jsonStrCache.delete(t));
+		}
+	}
+	async loadFromSnapshots(e) {
+		let t = /* @__PURE__ */ new Set(), n = e.map(async ({ pageIndex: e, jsonStr: n }) => {
+			t.add(e);
+			let r = this._pages[e];
+			if (!r || !this._dirtyPages.has(e) && this._jsonStrCache.get(e) === n) return;
+			let i = JSON.parse(n);
+			await this._loadPageJSON(r, e, i, n);
 		});
-		await Promise.all(t);
+		await Promise.all(n), this._clearOmittedPages(t);
+	}
+	async loadFromData(e) {
+		let t = /* @__PURE__ */ new Set(), n = e.map(async ({ pageIndex: e, canvasJSON: n }) => {
+			if (!n) return;
+			t.add(e);
+			let r = this._pages[e];
+			r && (!this._dirtyPages.has(e) && r.fc.getObjects().length === 0 && n.objects.length === 0 ? (this._jsonCache.set(e, n), this._jsonStrCache.delete(e)) : await this._loadPageJSON(r, e, n));
+		});
+		await Promise.all(n), this._clearOmittedPages(t);
+	}
+	_syncObjectInteractivity(e) {
+		let t = this.mode === "edit", n = t && this.currentTool === "select", r = t && (this.currentTool === "select" || this.currentTool === "eraser");
+		e.getObjects().forEach((e) => {
+			e._helper || (e.selectable = n, e.evented = r);
+		});
 	}
 	_applyToolTo(e) {
 		if (this.mode === "view") {
@@ -739,14 +832,10 @@ var W = class {
 			"arrow",
 			"polygon"
 		].includes(t);
-		e.isDrawingMode = t === "freehand", e.selection = t === "select", t === "freehand" ? (e.freeDrawingBrush = new c(e), e.freeDrawingBrush.color = this.strokeColor, e.freeDrawingBrush.width = this.strokeWidth, e.defaultCursor = "crosshair", e.hoverCursor = "crosshair") : n || t === "text" || t === "comment" ? (e.defaultCursor = "crosshair", e.hoverCursor = "crosshair") : t === "eraser" ? (e.defaultCursor = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='2'%3E%3Cpath d='M20 20H7L3 16l10-10 7 7-3.5 3.5'/%3E%3Cpath d='M6 11l7 7'/%3E%3C/svg%3E\") 4 20, crosshair", e.hoverCursor = "crosshair") : (e.defaultCursor = "default", e.hoverCursor = "move"), e.getObjects().forEach((e) => {
-			e._helper || (e.selectable = t === "select", e.evented = t === "select" || t === "eraser");
-		}), e.renderAll();
+		e.isDrawingMode = t === "freehand", e.selection = t === "select", t === "freehand" ? (e.freeDrawingBrush = new c(e), e.freeDrawingBrush.color = this.strokeColor, e.freeDrawingBrush.width = this.strokeWidth, e.defaultCursor = "crosshair", e.hoverCursor = "crosshair") : n || t === "text" || t === "comment" ? (e.defaultCursor = "crosshair", e.hoverCursor = "crosshair") : t === "eraser" ? (e.defaultCursor = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='2'%3E%3Cpath d='M20 20H7L3 16l10-10 7 7-3.5 3.5'/%3E%3Cpath d='M6 11l7 7'/%3E%3C/svg%3E\") 4 20, crosshair", e.hoverCursor = "crosshair") : (e.defaultCursor = "default", e.hoverCursor = "move"), this._syncObjectInteractivity(e), e.renderAll();
 	}
 	_applyModeTo(e) {
-		e.isDrawingMode = !1, e.selection = !1, e.getObjects().forEach((e) => {
-			e._helper || (e.selectable = !1, e.evented = !1);
-		}), e.renderAll();
+		e.isDrawingMode = !1, e.selection = !1, this._syncObjectInteractivity(e), e.renderAll();
 	}
 	_setupEvents(e, t) {
 		let { fc: n, poly: r, draw: i, erase: a } = e;
@@ -800,7 +889,7 @@ var W = class {
 					r.rubberband.set({
 						x2: t.x,
 						y2: t.y
-					}), n.renderAll();
+					}), n.requestRenderAll();
 				}
 				return;
 			}
@@ -808,7 +897,7 @@ var W = class {
 			i.start && this._updateShapePreview(i.shape, this.currentTool, i.start, {
 				x: o.x,
 				y: o.y
-			}), n.renderAll();
+			}), n.requestRenderAll();
 		}), n.on("mouse:up", (e) => {
 			if (this.mode === "view" || (a.active = !1, !i.active)) return;
 			i.active = !1;
@@ -839,7 +928,7 @@ var W = class {
 		let r = e.findTarget(t)?.target;
 		if (!r || r._helper) return;
 		let i = {
-			id: r.objectId ?? d(),
+			id: r.objectId ?? f(),
 			description: `Erased ${r.tool ?? "annotation"} on page ${n + 1}`,
 			action: "removed",
 			tool: "eraser",
@@ -863,7 +952,7 @@ var W = class {
 			_helper: !0
 		};
 		switch (e) {
-			case "rectangle": return new u({
+			case "rectangle": return new d({
 				...n,
 				left: t.x,
 				top: t.y,
@@ -895,29 +984,14 @@ var W = class {
 		}
 	}
 	_updateShapePreview(e, t, n, r) {
-		if (t === "rectangle") {
-			let t = r.x - n.x, i = r.y - n.y;
-			e.set({
-				left: t >= 0 ? n.x : r.x,
-				top: i >= 0 ? n.y : r.y,
-				width: Math.abs(t),
-				height: Math.abs(i),
-				originX: "left",
-				originY: "top"
-			});
-		} else if (t === "circle") {
-			let t = Math.abs(r.x - n.x), i = Math.abs(r.y - n.y);
-			e.set({
-				left: n.x - t,
-				top: n.y - i,
-				rx: t,
-				ry: i
-			});
-		} else (t === "line" || t === "arrow") && e.set({
+		t === "rectangle" ? e.set({
+			...J(n, r),
+			originX: "left",
+			originY: "top"
+		}) : t === "circle" ? e.set(Y(n, r)) : (t === "line" || t === "arrow") && e.set({
 			x2: r.x,
 			y2: r.y
 		});
-		e.setCoords();
 	}
 	_makeFinalShape(e, t, n) {
 		let i = this._computeFill(), a = this._activeDash(), c = {
@@ -930,43 +1004,28 @@ var W = class {
 			strokeUniform: !0
 		};
 		if (this.lineStyle === "arc" && (e === "rectangle" || e === "line")) {
-			let r = Math.min(t.x, n.x), i = Math.min(t.y, n.y), a = Math.abs(n.x - t.x), o = Math.abs(n.y - t.y), l = r + a / 2, u = i + o / 2, d = e === "rectangle" ? V(a, o) : H(n.x - t.x, n.y - t.y);
-			if (!d) return null;
-			let f = new s(d, {
+			let r = Math.min(t.x, n.x), i = Math.min(t.y, n.y), a = Math.abs(n.x - t.x), o = Math.abs(n.y - t.y), u = r + a / 2, d = i + o / 2, f = e === "rectangle" ? G(a, o) : K(n.x - t.x, n.y - t.y);
+			if (!f) return null;
+			let p = new s(f, {
 				...c,
 				strokeLineCap: "round",
 				strokeLineJoin: "round"
 			});
-			return f.setPositionByOrigin({
-				x: l,
-				y: u
-			}, "center", "center"), f.setCoords(), f;
+			return p.setPositionByOrigin(new l(u, d), "center", "center"), p.setCoords(), p;
 		}
 		switch (e) {
-			case "rectangle": {
-				let e = n.x - t.x, r = n.y - t.y;
-				return new u({
-					...c,
-					left: e >= 0 ? t.x : n.x,
-					top: r >= 0 ? t.y : n.y,
-					width: Math.abs(e),
-					height: Math.abs(r),
-					originX: "left",
-					originY: "top"
-				});
-			}
-			case "circle": {
-				let e = Math.abs(n.x - t.x), i = Math.abs(n.y - t.y);
-				return new r({
-					...c,
-					left: t.x - e,
-					top: t.y - i,
-					rx: e,
-					ry: i,
-					originX: "left",
-					originY: "top"
-				});
-			}
+			case "rectangle": return new d({
+				...c,
+				...J(t, n),
+				originX: "left",
+				originY: "top"
+			});
+			case "circle": return new r({
+				...c,
+				...Y(t, n),
+				originX: "left",
+				originY: "top"
+			});
 			case "line": return new o([
 				t.x,
 				t.y,
@@ -983,8 +1042,8 @@ var W = class {
 	}
 	_makeArrow(e, t) {
 		let n = t.x - e.x, r = t.y - e.y, i = Math.hypot(n, r);
-		if (i < L) return null;
-		let a = n / i, o = r / i, c = -o, l = a, u = Math.max(R, this.strokeWidth * 4), d = t.x - a * u * .7, f = t.y - o * u * .7, p = t.x - a * u, m = t.y - o * u, h = p + c * u * .4, g = m + l * u * .4, _ = p - c * u * .4, v = m - l * u * .4, y = `M ${e.x} ${e.y} L ${d} ${f} M ${h} ${g} L ${t.x} ${t.y} L ${_} ${v}`;
+		if (i < V) return null;
+		let a = n / i, o = r / i, c = -o, l = a, u = Math.max(H, this.strokeWidth * 4), d = t.x - a * u * .7, f = t.y - o * u * .7, p = t.x - a * u, m = t.y - o * u, h = p + c * u * .4, g = m + l * u * .4, _ = p - c * u * .4, v = m - l * u * .4, y = `M ${e.x} ${e.y} L ${d} ${f} M ${h} ${g} L ${t.x} ${t.y} L ${_} ${v}`;
 		return new s(y, {
 			stroke: this.strokeColor,
 			strokeWidth: this.strokeWidth,
@@ -999,14 +1058,14 @@ var W = class {
 	}
 	_isValidShape(e, t) {
 		if (!e) return !1;
-		if (t === "rectangle") return (e.width ?? 0) > L || (e.height ?? 0) > L;
+		if (t === "rectangle") return (e.width ?? 0) > V || (e.height ?? 0) > V;
 		if (t === "circle") {
 			let t = e;
-			return (t.rx ?? 0) > L || (t.ry ?? 0) > L;
+			return (t.rx ?? 0) > V || (t.ry ?? 0) > V;
 		}
 		if (t === "line") {
 			let t = e, n = (t.x2 ?? 0) - (t.x1 ?? 0), r = (t.y2 ?? 0) - (t.y1 ?? 0);
-			return Math.hypot(n, r) > L;
+			return Math.hypot(n, r) > V;
 		}
 		return !0;
 	}
@@ -1089,7 +1148,7 @@ var W = class {
 		r.helpers.forEach((e) => t.remove(e)), r.rubberband && t.remove(r.rubberband);
 		let i = this._computeFill(), a = this._activeDash(), o;
 		if (this.lineStyle === "arc") {
-			let e = Math.min(...r.points.map((e) => e.x)), t = Math.max(...r.points.map((e) => e.x)), n = Math.min(...r.points.map((e) => e.y)), c = Math.max(...r.points.map((e) => e.y)), l = (e + t) / 2, u = (n + c) / 2, d = U(r.points), f = new s(d, {
+			let e = q(r.points), t = (e.minX + e.maxX) / 2, n = (e.minY + e.maxY) / 2, c = X(r.points, e), u = new s(c, {
 				stroke: this.strokeColor,
 				strokeWidth: this.strokeWidth,
 				fill: i,
@@ -1100,11 +1159,8 @@ var W = class {
 				selectable: !1,
 				evented: !1
 			});
-			f.setPositionByOrigin({
-				x: l,
-				y: u
-			}, "center", "center"), f.setCoords(), o = f;
-		} else o = new l(r.points, {
+			u.setPositionByOrigin(new l(t, n), "center", "center"), u.setCoords(), o = u;
+		} else o = new u(r.points, {
 			stroke: this.strokeColor,
 			strokeWidth: this.strokeWidth,
 			fill: i,
@@ -1139,15 +1195,15 @@ var W = class {
 		}), e.add(r), e.setActiveObject(r), r.enterEditing();
 	}
 	_attachMeta(e, t, n) {
-		e.objectId = d(), e.createdBy = this.user.id, e.timestamp = Date.now(), e.actionType = "draw", e.tool = t, e.pageIndex = n, this._dirtyPages.add(n);
+		e.objectId = f(), e.createdBy = this.user.id, e.timestamp = Date.now(), e.actionType = "draw", e.tool = t, e.pageIndex = n, this._markDirty(n);
 	}
 	_markDirty(e) {
-		this._dirtyPages.add(e);
+		this._dirtyPages.add(e), this._jsonStrCache.delete(e);
 	}
-	_fireEvent(e, t, n, r) {
-		let i = {
-			id: n.objectId ?? d(),
-			description: `${e === "added" ? "Drew" : "Removed"} ${t} on page ${r + 1}`,
+	_fireEvent(e, t, n, r, i) {
+		let a = {
+			id: n.objectId ?? f(),
+			description: i ?? `${e === "added" ? "Drew" : "Removed"} ${t} on page ${r + 1}`,
 			action: e,
 			tool: t,
 			userId: this.user.id,
@@ -1155,9 +1211,21 @@ var W = class {
 			timestamp: n.timestamp ?? Date.now(),
 			pageIndex: r
 		};
-		n.objectId !== void 0 && (i.objectId = n.objectId), t === "text" && n.text && (i.text = n.text, i.description = `Added text "${n.text}" on page ${r + 1}`), this.onEvent(i);
+		n.objectId !== void 0 && (a.objectId = n.objectId), t === "text" && n.text && (a.text = n.text, a.description = `Added text "${n.text}" on page ${r + 1}`), this.onEvent(a);
 	}
-}, G = class {
+}, ee = {
+	freehand: "Freehand",
+	rectangle: "Rectangle",
+	circle: "Ellipse",
+	line: "Line",
+	arrow: "Arrow",
+	polygon: "Polygon",
+	text: "Text",
+	comment: "Comment",
+	image: "Image",
+	eraser: "Eraser",
+	"erase-all": "Erase All"
+}, Q = class {
 	_container;
 	_events = [];
 	constructor(e) {
@@ -1170,7 +1238,14 @@ var W = class {
 		this._events = [], this._container && (this._container.innerHTML = "<div class=\"log-empty\">No activity yet</div>");
 	}
 	repopulate(e) {
-		this.clear(), e && e.length !== 0 && (this._events = [...e], [...e].reverse().forEach((e) => this._prependEntry(e)));
+		if (!e || e.length === 0) {
+			this.clear();
+			return;
+		}
+		if (this._events = [...e], !this._container) return;
+		let t = document.createDocumentFragment();
+		for (let n = e.length - 1; n >= 0; n--) t.appendChild(this._createEntryElement(e[n]));
+		this._container.replaceChildren(t);
 	}
 	getEvents() {
 		return [...this._events];
@@ -1179,45 +1254,29 @@ var W = class {
 		this._container?.querySelector(".log-empty")?.remove();
 	}
 	_prependEntry(e) {
-		if (!this._container) return;
+		this._container && this._container.prepend(this._createEntryElement(e));
+	}
+	_createEntryElement(e) {
 		let t = document.createElement("div");
 		t.className = `log-entry action-${e.action}`, t.dataset.objectId = e.objectId ?? "";
 		let n = e.userName && e.userName.trim() ? e.userName : e.userId ? e.userId.slice(0, 8) + "…" : "????????", r = e.pageIndex === void 0 ? "" : `Page ${e.pageIndex + 1}`, i = e.action === "added" ? "＋" : "−", a = e.tool === "eraser" || e.tool === "erase-all" ? "erased" : e.action;
-		t.innerHTML = `
+		return t.innerHTML = `
       <div class="log-entry-header">
         <span class="log-badge ${e.action}">${i} ${a}</span>
-        <span class="log-time">${p(e.timestamp)}</span>
+        <span class="log-time">${g(e.timestamp)}</span>
       </div>
       <div class="log-detail">
-        <span class="log-tool-name">${this._toolLabel(e.tool)}</span>
+        <span class="log-tool-name">${ee[e.tool] ?? e.tool ?? "Object"}</span>
         <span class="log-page">${r}</span>
       </div>
-      ${e.text ? `<div class="log-text" style="margin:2px 0;font-style:italic;word-break:break-word;">“${this._safe(e.text)}”</div>` : ""}
-      <div class="log-user" title="User ID: ${this._safe(e.userId ?? "")}">${this._safe(n)}</div>
-    `, this._container.prepend(t);
+      ${e.text ? `<div class="log-text" style="margin:2px 0;font-style:italic;word-break:break-word;">“${h(e.text)}”</div>` : ""}
+      <div class="log-user" title="User ID: ${h(e.userId ?? "")}">${h(n)}</div>
+    `, t;
 	}
-	_safe(e) {
-		let t = document.createElement("div");
-		return t.textContent = e, t.innerHTML;
-	}
-	_toolLabel(e) {
-		return {
-			freehand: "Freehand",
-			rectangle: "Rectangle",
-			circle: "Ellipse",
-			line: "Line",
-			arrow: "Arrow",
-			polygon: "Polygon",
-			text: "Text",
-			comment: "Comment",
-			image: "Image",
-			eraser: "Eraser",
-			"erase-all": "Erase All"
-		}[e] ?? e ?? "Object";
-	}
-}, K = class {
+}, $ = class {
 	_user;
 	_pagesContainerId;
+	_pagesContainer = null;
 	_comments;
 	_pinEls;
 	_counter;
@@ -1226,8 +1285,9 @@ var W = class {
 	_pendingPlacement;
 	_panel;
 	_popup;
+	_unbindFns = [];
 	constructor({ user: e, pagesContainerId: t, threadPanelId: n, newPopupId: r }) {
-		this._user = e, this._pagesContainerId = t, this._comments = /* @__PURE__ */ new Map(), this._pinEls = /* @__PURE__ */ new Map(), this._counter = 0, this._scale = 1, this._activeId = null, this._pendingPlacement = null, this._panel = document.getElementById(n), this._popup = document.getElementById(r), this._bindPanelEvents(), this._bindPopupEvents();
+		this._user = e, this._pagesContainerId = t, this._pagesContainer = document.getElementById(t), this._comments = /* @__PURE__ */ new Map(), this._pinEls = /* @__PURE__ */ new Map(), this._counter = 0, this._scale = 1, this._activeId = null, this._pendingPlacement = null, this._panel = document.getElementById(n), this._popup = document.getElementById(r), this._bindPanelEvents(), this._bindPopupEvents();
 	}
 	startPlacement(e, t, n, r) {
 		this._closeThreadSilent(), this._pendingPlacement = {
@@ -1249,7 +1309,7 @@ var W = class {
 	}
 	openThread(e) {
 		let t = this._comments.get(e);
-		t && (this._activeId = e, this._pinEls.forEach((t, n) => t.classList.toggle("active", n === e)), this._renderThread(t), this._panel && (this._panel.style.display = "flex"), this._repositionOpenPanel());
+		t && (this._activeId && this._activeId !== e && this._pinEls.get(this._activeId)?.classList.remove("active"), this._activeId = e, this._pinEls.get(e)?.classList.add("active"), this._renderThread(t), this._panel && (this._panel.style.display = "flex"), this._repositionOpenPanel());
 	}
 	closeThread() {
 		this._closeThreadSilent();
@@ -1259,6 +1319,13 @@ var W = class {
 	}
 	clearAll() {
 		this._pinEls.forEach((e) => e.remove()), this._pinEls.clear(), this._comments.clear(), this._counter = 0, this._activeId = null, this._closeThreadSilent(), this._hidePopup();
+	}
+	destroy() {
+		for (let e of this._unbindFns) e();
+		this._unbindFns = [], this.clearAll(), this._pagesContainer = null;
+	}
+	_listen(e, t, n) {
+		e && (e.addEventListener(t, n), this._unbindFns.push(() => e.removeEventListener(t, n)));
 	}
 	toJSON() {
 		return {
@@ -1272,7 +1339,7 @@ var W = class {
 		});
 	}
 	_closeThreadSilent() {
-		this._activeId = null, this._panel && (this._panel.style.display = "none"), this._pinEls.forEach((e) => e.classList.remove("active"));
+		this._activeId && this._pinEls.get(this._activeId)?.classList.remove("active"), this._activeId = null, this._panel && (this._panel.style.display = "none");
 	}
 	_createPin(e) {
 		let t = this._getPageLayersEl(e.pageIndex);
@@ -1289,7 +1356,7 @@ var W = class {
 		e.style.left = Math.round(t.baseX * this._scale) + "px", e.style.top = Math.round(t.baseY * this._scale) + "px";
 	}
 	_getPageLayersEl(e) {
-		return document.querySelector(`#${this._pagesContainerId} [data-page-index="${e}"] .page-layers`);
+		return (!this._pagesContainer || !this._pagesContainer.isConnected) && (this._pagesContainer = document.getElementById(this._pagesContainerId)), this._pagesContainer?.querySelector(`[data-page-index="${e}"] .page-layers`) ?? null;
 	}
 	_renderThread(e) {
 		if (!this._panel) return;
@@ -1297,10 +1364,10 @@ var W = class {
 		t && (t.textContent = `#${e.number}`), n && (n.innerHTML = e.messages.map((e) => `
       <div class="ctp-message">
         <div class="ctp-msg-header">
-          <span class="ctp-msg-user" title="${this._safe(e.userId ?? "")}">${this._safe(this._renderUser(e.userId, e.userName))}</span>
-          <span class="ctp-msg-time">${p(e.timestamp)}</span>
+          <span class="ctp-msg-user" title="${h(e.userId ?? "")}">${h(this._renderUser(e.userId, e.userName))}</span>
+          <span class="ctp-msg-time">${g(e.timestamp)}</span>
         </div>
-        <div class="ctp-msg-text">${this._safe(e.text ?? "")}</div>
+        <div class="ctp-msg-text">${h(e.text ?? "")}</div>
       </div>
     `).join(""), n.scrollTop = n.scrollHeight);
 	}
@@ -1323,13 +1390,15 @@ var W = class {
 			y: i.top + Math.round(n * this._scale)
 		};
 	}
+	_clampFloating(e, t, n, r, i, a) {
+		t + r > window.innerWidth - 12 && (t = a), n + i > window.innerHeight - 12 && (n = window.innerHeight - i - 12), n < 12 && (n = 12), t < 12 && (t = 12), e.style.left = Math.round(t) + "px", e.style.top = Math.round(n) + "px";
+	}
 	_positionFloating(e, t, n, r, i) {
-		let a = t + 13 + 10, o = n - i / 2 - 13;
-		a + r > window.innerWidth - 12 && (a = t - 13 - 10 - r), o + i > window.innerHeight - 12 && (o = window.innerHeight - i - 12), o < 12 && (o = 12), a < 12 && (a = 12), e.style.left = Math.round(a) + "px", e.style.top = Math.round(o) + "px";
+		this._clampFloating(e, t + 13 + 10, n - i / 2 - 13, r, i, t - 13 - 10 - r);
 	}
 	_bindPanelEvents() {
 		if (!this._panel) return;
-		this._panel.querySelector(".ctp-close")?.addEventListener("click", (e) => {
+		this._listen(this._panel.querySelector(".ctp-close"), "click", (e) => {
 			e.stopPropagation(), this._closeThreadSilent();
 		});
 		let e = this._panel.querySelector(".ctp-reply-input"), t = this._panel.querySelector(".ctp-reply-btn"), n = () => {
@@ -1338,7 +1407,7 @@ var W = class {
 			let n = this._comments.get(this._activeId);
 			if (!n) return;
 			n.messages.push({
-				id: d(),
+				id: f(),
 				userId: this._user.id,
 				userName: this._user.displayName,
 				text: t,
@@ -1347,19 +1416,18 @@ var W = class {
 			let r = this._pinEls.get(this._activeId);
 			r && (r.title = `#${n.number} — ${n.messages[0]?.text?.slice(0, 60) ?? ""}`);
 		};
-		t?.addEventListener("click", (e) => {
+		this._listen(t, "click", (e) => {
 			e.stopPropagation(), n();
-		}), e?.addEventListener("keydown", (e) => {
+		}), this._listen(e, "keydown", (e) => {
 			let t = e;
 			t.key === "Enter" && !t.shiftKey && (t.preventDefault(), n());
-		}), this._panel.addEventListener("click", (e) => e.stopPropagation());
+		}), this._listen(this._panel, "click", (e) => e.stopPropagation());
 	}
 	_showPopup(e, t) {
 		if (!this._popup) return;
-		let n = e + 14, r = t - 70;
-		n + 288 > window.innerWidth - 12 && (n = e - 288 - 14), r + 140 > window.innerHeight - 12 && (r = window.innerHeight - 140 - 12), r < 12 && (r = 12), n < 12 && (n = 12), this._popup.style.left = Math.round(n) + "px", this._popup.style.top = Math.round(r) + "px", this._popup.style.display = "flex";
-		let i = this._popup.querySelector("textarea");
-		i && (i.value = "", i.focus());
+		this._clampFloating(this._popup, e + 14, t - 70, 288, 140, e - 288 - 14), this._popup.style.display = "flex";
+		let n = this._popup.querySelector("textarea");
+		n && (n.value = "", n.focus());
 	}
 	_hidePopup() {
 		this._popup && (this._popup.style.display = "none"), this._pendingPlacement = null;
@@ -1370,28 +1438,28 @@ var W = class {
 			let t = e?.value?.trim();
 			!t || !this._pendingPlacement ? this._hidePopup() : this._submitComment(t);
 		};
-		t?.addEventListener("click", (e) => {
+		this._listen(t, "click", (e) => {
 			e.stopPropagation(), r();
-		}), n?.addEventListener("click", (e) => {
+		}), this._listen(n, "click", (e) => {
 			e.stopPropagation(), this._hidePopup();
-		}), e?.addEventListener("keydown", (e) => {
+		}), this._listen(e, "keydown", (e) => {
 			let t = e;
 			t.key === "Enter" && !t.shiftKey && (t.preventDefault(), r()), t.key === "Escape" && this._hidePopup();
-		}), this._popup.addEventListener("click", (e) => e.stopPropagation());
+		}), this._listen(this._popup, "click", (e) => e.stopPropagation());
 	}
 	_submitComment(e) {
 		if (!this._pendingPlacement) return;
 		let { pageIndex: t, baseX: n, baseY: r } = this._pendingPlacement;
 		this._counter++;
 		let i = {
-			id: d(),
+			id: f(),
 			pageIndex: t,
 			baseX: n,
 			baseY: r,
 			number: this._counter,
 			resolved: !1,
 			messages: [{
-				id: d(),
+				id: f(),
 				userId: this._user.id,
 				userName: this._user.displayName,
 				text: e,
@@ -1406,11 +1474,7 @@ var W = class {
 	_renderUser(e, t) {
 		return t && t.trim() ? t : this._shortId(e);
 	}
-	_safe(e) {
-		let t = document.createElement("div");
-		return t.textContent = e, t.innerHTML;
-	}
-}, q = class e {
+}, te = 3, ne = class e {
 	user;
 	userId;
 	_opts;
@@ -1424,6 +1488,11 @@ var W = class {
 	_activePageIndex = 0;
 	_wheelHandler = null;
 	_scaleResolver = null;
+	_resizeObserver = null;
+	_resizeDebounced = null;
+	_zoomRenderDebounced = null;
+	_pageEls = [];
+	_loadSeq = 0;
 	_log;
 	_canvas;
 	_comments;
@@ -1443,7 +1512,7 @@ var W = class {
 			newCommentPopupId: "new-comment-popup",
 			displayScale: 1.5,
 			...e
-		}, this.user = this._resolveUser(e), this.userId = this.user.id, this._log = new G(this._opts.logContainerId), this._canvas = new W({
+		}, this.user = this._resolveUser(e), this.userId = this.user.id, this._log = new Q(this._opts.logContainerId), this._canvas = new Z({
 			user: this.user,
 			onEvent: (e) => {
 				this._log.addEvent(e), (e.action === "added" || e.action === "removed" || e.action === "modified") && this._snapshot();
@@ -1451,7 +1520,7 @@ var W = class {
 			onCommentPlace: (e, t, n, r) => {
 				this._comments.startPlacement(e, t, n, r);
 			}
-		}), this._comments = new K({
+		}), this._comments = new $({
 			user: this.user,
 			pagesContainerId: this._opts.pagesContainerId,
 			threadPanelId: this._opts.threadPanelId,
@@ -1460,14 +1529,14 @@ var W = class {
 	}
 	_resolveUser(e) {
 		if (e.user) return e.user;
-		let t = e.userId || d();
+		let t = e.userId || f();
 		return {
 			id: t,
 			displayName: t.slice(0, 8)
 		};
 	}
 	async loadFile(e) {
-		let t = m(e.name) ?? m(e.type);
+		let t = _(e.name) ?? _(e.type);
 		if (!t) throw Error(`Unsupported file: ${e.name}`);
 		this._blobURL && URL.revokeObjectURL(this._blobURL), this._blobURL = URL.createObjectURL(e), await this._load(this._blobURL, t, e.name);
 	}
@@ -1550,12 +1619,13 @@ var W = class {
 	}
 	save() {
 		this._canvas.commitTextEdits();
-		let e = this._canvas.toJSON().map(({ pageIndex: e, canvasJSON: t }) => ({
+		let e = this._canvas.toJSONWithStrings().map(({ pageIndex: e, canvasJSON: t, canvasJSONString: n }) => ({
 			pageIndex: e,
 			pageHPts: this._getPdfDims(e).heightPts,
-			canvasJSON: t
+			canvasJSON: t,
+			...n === void 0 ? {} : { canvasJSONString: n }
 		}));
-		return A({
+		return N({
 			docId: this._docLabel,
 			pages: e,
 			comments: this._comments.toJSON(),
@@ -1565,11 +1635,12 @@ var W = class {
 	async restore(e) {
 		this._suppressHistory = !0;
 		try {
-			let t = j(e);
+			let t = P(e);
 			await this._canvas.loadFromData(t.pages ?? []), this._log.repopulate(t.log ?? []), t.comments && this._comments.fromJSON(t.comments, this._currentScale);
 		} finally {
 			this._suppressHistory = !1;
 		}
+		this._emitChange();
 	}
 	canUndo() {
 		return this._historyIndex > 0;
@@ -1578,10 +1649,23 @@ var W = class {
 		return this._historyIndex < this._historyStack.length - 1;
 	}
 	async undo() {
-		this.canUndo() && (this._historyIndex--, await this.restore(this._historyStack[this._historyIndex]), this._emitChange());
+		this.canUndo() && (this._historyIndex--, await this._restoreSnapshot(this._historyStack[this._historyIndex]), this._emitChange());
 	}
 	async redo() {
-		this.canRedo() && (this._historyIndex++, await this.restore(this._historyStack[this._historyIndex]), this._emitChange());
+		this.canRedo() && (this._historyIndex++, await this._restoreSnapshot(this._historyStack[this._historyIndex]), this._emitChange());
+	}
+	async _restoreSnapshot(e) {
+		this._suppressHistory = !0;
+		try {
+			await this._canvas.loadFromSnapshots(e.pages);
+			let t = this._log.getEvents();
+			if ((t.length !== e.log.length || t.length !== 0 && t[t.length - 1] !== e.log[e.log.length - 1]) && this._log.repopulate(e.log), JSON.stringify(this._comments.toJSON()) !== e.commentsJsonStr) {
+				let t = JSON.parse(e.commentsJsonStr);
+				this._comments.fromJSON(t, this._currentScale);
+			}
+		} finally {
+			this._suppressHistory = !1;
+		}
 	}
 	_resetHistory() {
 		this._historyStack = [], this._historyIndex = -1, this._snapshot();
@@ -1590,7 +1674,11 @@ var W = class {
 		if (this._suppressHistory) return;
 		let t;
 		try {
-			t = this.save();
+			this._canvas.commitTextEdits(), t = {
+				pages: this._canvas.getPageSnapshots(),
+				commentsJsonStr: JSON.stringify(this._comments.toJSON()),
+				log: this._log.getEvents()
+			};
 		} catch {
 			return;
 		}
@@ -1605,19 +1693,22 @@ var W = class {
 		}
 	}
 	destroy() {
+		this._loadSeq++, this._resizeDebounced?.cancel(), this._zoomRenderDebounced?.cancel(), this._resizeObserver?.disconnect(), this._resizeObserver = null, this._resizeDebounced = null, this._zoomRenderDebounced = null;
 		let e = document.getElementById(this._opts.viewportId);
-		e && this._wheelHandler && e.removeEventListener("wheel", this._wheelHandler), this._wheelHandler = null, this._canvas.destroy(), this._renderer && this._renderer.destroy(), this._blobURL && URL.revokeObjectURL(this._blobURL), this._comments.clearAll();
+		e && this._wheelHandler && e.removeEventListener("wheel", this._wheelHandler), this._wheelHandler = null, this._canvas.destroy(), this._renderer && this._renderer.destroy(), this._blobURL && URL.revokeObjectURL(this._blobURL), this._comments.destroy(), this._pageEls = [];
 	}
 	async _load(e, t, n) {
-		this._showLoading(!0);
+		let r = ++this._loadSeq;
+		this._resizeDebounced?.cancel(), this._zoomRenderDebounced?.cancel(), this._showLoading(!0);
 		try {
-			this._canvas.destroy(), this._renderer && this._renderer.destroy(), this._comments.clearAll(), this._baseDims = [], this._docType = t, this._docLabel = n;
-			let r = this._viewerWidth();
+			this._canvas.destroy(), this._renderer && this._renderer.destroy(), this._comments.clearAll(), this._baseDims = [], this._pageEls = [], this._docType = t, this._docLabel = n;
+			let i = this._viewerWidth();
 			if (t === "pdf") {
-				let t = new P();
+				let t = new R();
 				this._renderer = t;
 				let n = await t.load(e);
-				this._currentScale = t.getScale(r);
+				if (this._loadSeq !== r) return;
+				this._currentScale = t.getScale(i);
 				for (let e = 0; e < n; e++) {
 					let n = t.getBaseViewport(e);
 					this._baseDims.push({
@@ -1626,45 +1717,49 @@ var W = class {
 					});
 				}
 			} else {
-				let t = new F();
+				let t = new z();
 				this._renderer = t;
 				let n = await t.load(e);
-				this._currentScale = t.getScale(r), this._baseDims.push({
+				if (this._loadSeq !== r) return;
+				this._currentScale = t.getScale(i), this._baseDims.push({
 					width: n.width,
 					height: n.height
 				});
 			}
-			await this._buildDOM(n), this._resetHistory();
+			if (await this._buildDOM(n, r), this._loadSeq !== r) return;
+			this._resetHistory();
 		} catch (e) {
-			throw this._showLoading(!1), e;
+			throw this._loadSeq === r && this._showLoading(!1), e;
 		}
 	}
-	async _buildDOM(e) {
-		let t = document.getElementById(this._opts.pagesContainerId);
-		if (!t) return;
-		t.innerHTML = "";
-		let n = this._docType === "pdf" && this._baseDims.length > 1, r = this._currentScale, i = [], a = document.createDocumentFragment();
+	async _buildDOM(e, t) {
+		let n = document.getElementById(this._opts.pagesContainerId);
+		if (!n) return;
+		n.innerHTML = "", this._pageEls = [];
+		let r = this._docType === "pdf" && this._baseDims.length > 1, i = this._currentScale, a = [], o = document.createDocumentFragment();
 		for (let e = 0; e < this._baseDims.length; e++) {
-			let { width: t, height: o } = this._baseDims[e], s = Math.round(t * r), c = Math.round(o * r), l = this._createPageWrapper(e, s, c, n);
-			if (a.appendChild(l), this._docType === "pdf") {
-				let t = l.querySelector(".pdf-layer");
-				t && i.push({
-					pageNum: e + 1,
-					canvasEl: t
-				});
-			}
-			let u = l.querySelector(".annotation-layer");
-			u && this._canvas.createCanvas(u, t, o, e, r), l.querySelector(".page-layers")?.addEventListener("mousedown", () => {
+			let { width: t, height: n } = this._baseDims[e], s = Math.round(t * i), c = Math.round(n * i), { wrapper: l, layers: u, mediaEl: d, annotCanvas: f } = this._createPageWrapper(e, s, c, r);
+			o.appendChild(l), this._pageEls.push({
+				layers: u,
+				mediaEl: d
+			}), this._docType === "pdf" && d instanceof HTMLCanvasElement && a.push({
+				pageIndex: e,
+				canvasEl: d
+			}), this._canvas.createCanvas(f, t, n, e, i), u.addEventListener("mousedown", () => {
 				this._activePageIndex = e;
 			}, !0);
 		}
-		t.appendChild(a), i.length > 0 && this._renderer instanceof P ? (await this._renderer.renderPage(i[0].pageNum - 1, i[0].canvasEl, r), this._showLoading(!1), this._showEmpty(!1), this._showViewport(!0), i.length > 1 && Promise.all(i.slice(1).map(({ pageNum: e, canvasEl: t }) => this._renderer.renderPage(e - 1, t, r))).catch(console.error)) : (this._showLoading(!1), this._showEmpty(!1), this._showViewport(!0)), this._canvas.setMode(this._mode), this._comments.repositionAll(r);
-		let o = e.split(/[/\\]/).pop()?.replace(/\?.*$/, "") ?? e, s = document.getElementById("doc-title");
-		s && (s.textContent = o);
-		let c = document.getElementById("doc-meta");
-		c && (c.textContent = this._docType === "pdf" ? `${this._baseDims.length} page${this._baseDims.length === 1 ? "" : "s"} · XFDF` : `${this._baseDims[0].width} × ${this._baseDims[0].height} px · XFDF`);
-		let l = document.getElementById("btn-save");
-		l && (l.disabled = !1);
+		if (n.appendChild(o), a.length > 0 && this._renderer instanceof R) {
+			if (await this._renderer.renderPage(a[0].pageIndex, a[0].canvasEl, i), this._loadSeq !== t) return;
+			this._showLoading(!1), this._showEmpty(!1), this._showViewport(!0), a.length > 1 && this._renderPdfPages(a.slice(1), i, t).catch(console.error);
+		} else this._showLoading(!1), this._showEmpty(!1), this._showViewport(!0);
+		this._canvas.setMode(this._mode), this._comments.repositionAll(i);
+		let s = e.split(/[/\\]/).pop()?.replace(/\?.*$/, "") ?? e, c = document.getElementById("doc-title");
+		c && (c.textContent = s);
+		let l = document.getElementById("doc-meta");
+		l && (l.textContent = this._docType === "pdf" ? `${this._baseDims.length} page${this._baseDims.length === 1 ? "" : "s"} · XFDF` : `${this._baseDims[0].width} × ${this._baseDims[0].height} px · XFDF`);
+		let u = document.getElementById("btn-save");
+		u && (u.disabled = !1);
 	}
 	_createPageWrapper(e, t, n, r) {
 		let i = document.createElement("div");
@@ -1673,15 +1768,22 @@ var W = class {
 			t.className = "page-number-label", t.textContent = `Page ${e + 1}`, i.appendChild(t);
 		}
 		let a = document.createElement("div");
-		if (a.className = "page-layers", a.style.cssText = `width:${t}px;height:${n}px;overflow:visible;`, this._docType === "pdf") {
+		a.className = "page-layers", a.style.cssText = `width:${t}px;height:${n}px;overflow:visible;`;
+		let o;
+		if (this._docType === "pdf") {
 			let e = document.createElement("canvas");
-			e.className = "pdf-layer", a.appendChild(e);
+			e.className = "pdf-layer", a.appendChild(e), o = e;
 		} else {
 			let e = this._renderer, r = document.createElement("img");
-			r.className = "image-layer", r.src = e.url ?? "", r.style.cssText = `width:${t}px;height:${n}px;`, r.draggable = !1, a.appendChild(r);
+			r.className = "image-layer", r.src = e.url ?? "", r.style.cssText = `width:${t}px;height:${n}px;`, r.draggable = !1, a.appendChild(r), o = r;
 		}
-		let o = document.createElement("canvas");
-		return o.className = "annotation-layer", a.appendChild(o), i.appendChild(a), i;
+		let s = document.createElement("canvas");
+		return s.className = "annotation-layer", a.appendChild(s), i.appendChild(a), {
+			wrapper: i,
+			layers: a,
+			mediaEl: o,
+			annotCanvas: s
+		};
 	}
 	_getPdfDims(e) {
 		if (this._renderer && typeof this._renderer.getPdfDims == "function") return this._renderer.getPdfDims(e);
@@ -1697,59 +1799,83 @@ var W = class {
 	_bindResize() {
 		let e = document.getElementById(this._opts.viewerPanelId);
 		if (!e || typeof ResizeObserver > "u") return;
-		let t = f(async () => {
+		let t = p(async () => {
 			if (!this._renderer || !this._baseDims.length) return;
 			let e = this._viewerWidth(), t = this._scaleResolver?.(e) ?? this._renderer.getScale(e);
 			Math.abs(t - this._currentScale) < .01 || await this._resizePages(t);
 		}, 250);
-		new ResizeObserver(t).observe(e);
+		this._resizeDebounced = t, this._resizeObserver = new ResizeObserver(t), this._resizeObserver.observe(e);
 	}
 	_bindZoom() {
 		let e = document.getElementById(this._opts.viewportId);
 		e && (this._wheelHandler = (t) => {
-			t.ctrlKey && this._renderer && this._baseDims.length && (t.preventDefault(), this._zoomAt(t, e).catch((e) => {
-				console.error("[DocumentAnnotator] Failed to zoom document:", e);
-			}));
+			t.ctrlKey && this._renderer && this._baseDims.length && (t.preventDefault(), this._zoomAt(t, e));
 		}, e.addEventListener("wheel", this._wheelHandler, { passive: !1 }));
 	}
-	async _zoomAt(e, t) {
+	_zoomAt(e, t) {
 		let n = document.getElementById(this._opts.pagesContainerId), r = document.elementFromPoint(e.clientX, e.clientY)?.closest(".page-layers");
 		if (!n || !r || !n.contains(r)) return;
 		let i = this._currentScale, a = Math.max(.25, Math.min(4, i * Math.exp(-e.deltaY * .001)));
 		if (a === i) return;
-		let o = r.getBoundingClientRect(), s = (e.clientX - o.left) / i, c = (e.clientY - o.top) / i, l = this._resizePages(a), u = r.getBoundingClientRect();
-		t.scrollLeft += u.left + s * a - e.clientX, t.scrollTop += u.top + c * a - e.clientY;
+		let o = r.getBoundingClientRect(), s = (e.clientX - o.left) / i, c = (e.clientY - o.top) / i;
+		this._resizePages(a, !0);
+		let l = r.getBoundingClientRect();
+		t.scrollLeft += l.left + s * a - e.clientX, t.scrollTop += l.top + c * a - e.clientY;
 		try {
 			this._opts.onScaleChange?.(a);
 		} catch (e) {
 			console.error("[DocumentAnnotator] onScaleChange threw:", e);
 		}
-		await l;
 	}
-	async _resizePages(e) {
-		this._currentScale = e;
-		let t = document.getElementById(this._opts.pagesContainerId);
-		if (!t) return;
+	async _resizePages(e, t = !1) {
+		if (this._currentScale = e, !this._pageEls.length) return;
 		let n = [];
 		for (let r = 0; r < this._baseDims.length; r++) {
-			let { width: i, height: a } = this._baseDims[r], o = t.querySelector(`[data-page-index="${r}"]`);
-			if (!o) continue;
-			let s = o.querySelector(".page-layers");
-			if (s && (s.style.width = `${Math.round(i * e)}px`, s.style.height = `${Math.round(a * e)}px`), this._docType === "pdf") {
-				let e = o.querySelector(".pdf-layer");
-				e && n.push({
-					pageIndex: r,
-					canvasEl: e
-				});
-			} else {
-				let t = o.querySelector(".image-layer");
-				t && (t.style.width = `${Math.round(i * e)}px`, t.style.height = `${Math.round(a * e)}px`);
-			}
-			this._canvas.resize(r, e);
+			let i = this._pageEls[r];
+			if (!i) continue;
+			let { width: a, height: o } = this._baseDims[r], s = `${Math.round(a * e)}px`, c = `${Math.round(o * e)}px`;
+			i.layers.style.width = s, i.layers.style.height = c, this._docType === "pdf" ? i.mediaEl instanceof HTMLCanvasElement && (t ? (i.mediaEl.style.width = s, i.mediaEl.style.height = c) : n.push({
+				pageIndex: r,
+				canvasEl: i.mediaEl
+			})) : i.mediaEl && (i.mediaEl.style.width = s, i.mediaEl.style.height = c), this._canvas.resize(r, e);
 		}
-		this._comments.repositionAll(e);
+		this._comments.repositionAll(e), this._docType === "pdf" && this._renderer instanceof R && (t ? (this._zoomRenderDebounced ||= p((e) => {
+			if (this._currentScale !== e || !(this._renderer instanceof R)) return;
+			let t = [];
+			for (let e = 0; e < this._pageEls.length; e++) {
+				let n = this._pageEls[e]?.mediaEl;
+				n instanceof HTMLCanvasElement && t.push({
+					pageIndex: e,
+					canvasEl: n
+				});
+			}
+			this._renderPdfPages(t, e, this._loadSeq).catch((e) => {
+				console.error("[DocumentAnnotator] Failed to render zoomed PDF pages:", e);
+			});
+		}, 120), this._zoomRenderDebounced(e)) : (this._zoomRenderDebounced?.cancel(), await this._renderPdfPages(n, e, this._loadSeq)));
+	}
+	async _renderPdfPages(e, t, n) {
 		let r = this._renderer;
-		n.length && r instanceof P && await Promise.all(n.map(({ pageIndex: t, canvasEl: n }) => r.renderPage(t, n, e)));
+		if (!(r instanceof R) || e.length === 0) return;
+		let i = e, a = document.getElementById(this._opts.viewportId);
+		if (a && e.length > 1) {
+			let t = a.scrollTop + a.clientHeight / 2;
+			i = [...e].map((e) => {
+				let n = this._pageEls[e.pageIndex]?.layers, r = n ? n.offsetTop + n.offsetHeight / 2 : 0;
+				return {
+					job: e,
+					dist: Math.abs(r - t)
+				};
+			}).sort((e, t) => e.dist - t.dist).map((e) => e.job);
+		}
+		let o = 0, s = Math.min(te, i.length), c = Array.from({ length: s }, async () => {
+			for (; o < i.length;) {
+				if (this._loadSeq !== n || this._currentScale !== t) return;
+				let { pageIndex: e, canvasEl: a } = i[o++];
+				await r.renderPage(e, a, t);
+			}
+		});
+		await Promise.all(c);
 	}
 	_viewerWidth() {
 		let e = document.getElementById(this._opts.viewerPanelId);
@@ -1769,6 +1895,6 @@ var W = class {
 	}
 };
 //#endregion
-export { G as ActivityLog, W as AnnotationCanvas, K as CommentManager, q as DocumentAnnotator, F as ImageRenderer, P as PDFRenderer, f as debounce, p as formatTime, g as fromPdfDate, j as fromXFDF, d as generateUUID, m as getDocumentType, h as toPdfDate, A as toXFDF };
+export { Q as ActivityLog, Z as AnnotationCanvas, $ as CommentManager, ne as DocumentAnnotator, z as ImageRenderer, R as PDFRenderer, p as debounce, g as formatTime, y as fromPdfDate, P as fromXFDF, f as generateUUID, _ as getDocumentType, v as toPdfDate, N as toXFDF };
 
 //# sourceMappingURL=xfdf-annotator.js.map

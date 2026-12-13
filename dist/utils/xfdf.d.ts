@@ -41,6 +41,8 @@ export interface XFDFPageInput {
     pageIndex: number;
     pageHPts: number;
     canvasJSON: FabricCanvasJSON | null;
+    /** Optional pre-serialised JSON string to skip redundant `JSON.stringify`. */
+    canvasJSONString?: string;
 }
 export interface XFDFCommentMessage {
     id: string | null;

@@ -1,5 +1,19 @@
-import { formatTime } from '../utils/utils'
+import { formatTime, escapeHTML } from '../utils/utils'
 import type { ActivityEntry } from '../types/index'
+
+const TOOL_LABELS: Record<string, string> = {
+  freehand: 'Freehand',
+  rectangle: 'Rectangle',
+  circle: 'Ellipse',
+  line: 'Line',
+  arrow: 'Arrow',
+  polygon: 'Polygon',
+  text: 'Text',
+  comment: 'Comment',
+  image: 'Image',
+  eraser: 'Eraser',
+  'erase-all': 'Erase All',
+}
 
 export class ActivityLog {
   private _container: HTMLElement | null
@@ -21,10 +35,17 @@ export class ActivityLog {
   }
 
   repopulate(events: ActivityEntry[]): void {
-    this.clear()
-    if (!events || events.length === 0) return
-    this._events = [...events];
-    [...events].reverse().forEach((e) => this._prependEntry(e))
+    if (!events || events.length === 0) {
+      this.clear()
+      return
+    }
+    this._events = [...events]
+    if (!this._container) return
+    const frag = document.createDocumentFragment()
+    for (let i = events.length - 1; i >= 0; i--) {
+      frag.appendChild(this._createEntryElement(events[i]))
+    }
+    this._container.replaceChildren(frag)
   }
 
   getEvents(): ActivityEntry[] { return [...this._events] }
@@ -35,8 +56,12 @@ export class ActivityLog {
 
   private _prependEntry(ev: ActivityEntry): void {
     if (!this._container) return
-    const entry        = document.createElement('div')
-    entry.className    = `log-entry action-${ev.action}`
+    this._container.prepend(this._createEntryElement(ev))
+  }
+
+  private _createEntryElement(ev: ActivityEntry): HTMLElement {
+    const entry = document.createElement('div')
+    entry.className = `log-entry action-${ev.action}`
     entry.dataset['objectId'] = ev.objectId ?? ''
 
     // Prefer the persisted display name; fall back to a truncated user id
@@ -45,7 +70,7 @@ export class ActivityLog {
       ? ev.userName
       : (ev.userId ? ev.userId.slice(0, 8) + '…' : '????????')
     const pageLabel = ev.pageIndex !== undefined ? `Page ${ev.pageIndex + 1}` : ''
-    const icon      = ev.action === 'added' ? '＋' : '−'
+    const icon = ev.action === 'added' ? '＋' : '−'
     const actionLabel = ev.tool === 'eraser' || ev.tool === 'erase-all' ? 'erased' : ev.action
 
     entry.innerHTML = `
@@ -54,29 +79,12 @@ export class ActivityLog {
         <span class="log-time">${formatTime(ev.timestamp)}</span>
       </div>
       <div class="log-detail">
-        <span class="log-tool-name">${this._toolLabel(ev.tool)}</span>
+        <span class="log-tool-name">${TOOL_LABELS[ev.tool] ?? ev.tool ?? 'Object'}</span>
         <span class="log-page">${pageLabel}</span>
       </div>
-      ${ev.text ? `<div class="log-text" style="margin:2px 0;font-style:italic;word-break:break-word;">“${this._safe(ev.text)}”</div>` : ''}
-      <div class="log-user" title="User ID: ${this._safe(ev.userId ?? '')}">${this._safe(userLabel)}</div>
+      ${ev.text ? `<div class="log-text" style="margin:2px 0;font-style:italic;word-break:break-word;">“${escapeHTML(ev.text)}”</div>` : ''}
+      <div class="log-user" title="User ID: ${escapeHTML(ev.userId ?? '')}">${escapeHTML(userLabel)}</div>
     `
-    this._container.prepend(entry)
-  }
-
-  /** Defensive HTML escape — entry text comes from arbitrary user input. */
-  private _safe(s: string): string {
-    const d = document.createElement('div')
-    d.textContent = s
-    return d.innerHTML
-  }
-
-  private _toolLabel(tool: string): string {
-    const map: Record<string, string> = {
-      freehand: 'Freehand', rectangle: 'Rectangle', circle: 'Ellipse',
-      line: 'Line', arrow: 'Arrow', polygon: 'Polygon', text: 'Text',
-      comment: 'Comment', image: 'Image', eraser: 'Eraser',
-      'erase-all': 'Erase All',
-    }
-    return map[tool] ?? tool ?? 'Object'
+    return entry
   }
 }

@@ -1,4 +1,4 @@
-import { generateUUID, formatTime } from '../utils/utils'
+import { generateUUID, formatTime, escapeHTML } from '../utils/utils'
 import type { XFDFCommentData, XFDFCommentMessage, XFDFCommentsState } from '../utils/xfdf'
 import type { User } from '../types/index'
 
@@ -12,6 +12,7 @@ interface CommentManagerOptions {
 export class CommentManager {
   private _user:             User
   private _pagesContainerId: string
+  private _pagesContainer:   HTMLElement | null = null
   private _comments:         Map<string, XFDFCommentData>
   private _pinEls:           Map<string, HTMLElement>
   private _counter:          number
@@ -20,10 +21,12 @@ export class CommentManager {
   private _pendingPlacement: { pageIndex: number; baseX: number; baseY: number } | null
   private _panel: HTMLElement | null
   private _popup: HTMLElement | null
+  private _unbindFns:        Array<() => void> = []
 
   constructor({ user, pagesContainerId, threadPanelId, newPopupId }: CommentManagerOptions) {
     this._user             = user
     this._pagesContainerId = pagesContainerId
+    this._pagesContainer   = document.getElementById(pagesContainerId)
     this._comments         = new Map()
     this._pinEls           = new Map()
     this._counter          = 0
@@ -62,8 +65,11 @@ export class CommentManager {
   openThread(commentId: string): void {
     const c = this._comments.get(commentId)
     if (!c) return
+    if (this._activeId && this._activeId !== commentId) {
+      this._pinEls.get(this._activeId)?.classList.remove('active')
+    }
     this._activeId = commentId
-    this._pinEls.forEach((el, id) => el.classList.toggle('active', id === commentId))
+    this._pinEls.get(commentId)?.classList.add('active')
     this._renderThread(c)
     if (this._panel) this._panel.style.display = 'flex'
     this._repositionOpenPanel()
@@ -88,6 +94,19 @@ export class CommentManager {
     this._hidePopup()
   }
 
+  destroy(): void {
+    for (const unbind of this._unbindFns) unbind()
+    this._unbindFns = []
+    this.clearAll()
+    this._pagesContainer = null
+  }
+
+  private _listen(el: EventTarget | null | undefined, type: string, handler: EventListener): void {
+    if (!el) return
+    el.addEventListener(type, handler)
+    this._unbindFns.push(() => el.removeEventListener(type, handler))
+  }
+
   // ── Serialization ─────────────────────────────────────────────────
 
   toJSON(): XFDFCommentsState {
@@ -110,9 +129,11 @@ export class CommentManager {
   // ── Private: close ────────────────────────────────────────────────
 
   private _closeThreadSilent(): void {
+    if (this._activeId) {
+      this._pinEls.get(this._activeId)?.classList.remove('active')
+    }
     this._activeId = null
     if (this._panel) this._panel.style.display = 'none'
-    this._pinEls.forEach((el) => el.classList.remove('active'))
   }
 
   // ── Private: pin DOM ──────────────────────────────────────────────
@@ -148,9 +169,10 @@ export class CommentManager {
   }
 
   private _getPageLayersEl(pageIndex: number): Element | null {
-    return document.querySelector(
-      `#${this._pagesContainerId} [data-page-index="${pageIndex}"] .page-layers`
-    )
+    if (!this._pagesContainer || !this._pagesContainer.isConnected) {
+      this._pagesContainer = document.getElementById(this._pagesContainerId)
+    }
+    return this._pagesContainer?.querySelector(`[data-page-index="${pageIndex}"] .page-layers`) ?? null
   }
 
   // ── Private: thread panel ─────────────────────────────────────────
@@ -165,10 +187,10 @@ export class CommentManager {
     msgEl.innerHTML = comment.messages.map((m: XFDFCommentMessage) => `
       <div class="ctp-message">
         <div class="ctp-msg-header">
-          <span class="ctp-msg-user" title="${this._safe(m.userId ?? '')}">${this._safe(this._renderUser(m.userId, m.userName))}</span>
+          <span class="ctp-msg-user" title="${escapeHTML(m.userId ?? '')}">${escapeHTML(this._renderUser(m.userId, m.userName))}</span>
           <span class="ctp-msg-time">${formatTime(m.timestamp)}</span>
         </div>
-        <div class="ctp-msg-text">${this._safe(m.text ?? '')}</div>
+        <div class="ctp-msg-text">${escapeHTML(m.text ?? '')}</div>
       </div>
     `).join('')
 
@@ -193,15 +215,9 @@ export class CommentManager {
     }
   }
 
-  private _positionFloating(el: HTMLElement, tipX: number, tipY: number, elW: number, elH: number): void {
-    const MARGIN   = 12
-    const PIN_HALF = 13
-    const GAP      = 10
-
-    let left = tipX + PIN_HALF + GAP
-    let top  = tipY - elH / 2 - PIN_HALF
-
-    if (left + elW > window.innerWidth - MARGIN) left = tipX - PIN_HALF - GAP - elW
+  private _clampFloating(el: HTMLElement, left: number, top: number, elW: number, elH: number, flipLeft: number): void {
+    const MARGIN = 12
+    if (left + elW > window.innerWidth - MARGIN) left = flipLeft
     if (top  + elH > window.innerHeight - MARGIN) top  = window.innerHeight - elH - MARGIN
     if (top  < MARGIN) top  = MARGIN
     if (left < MARGIN) left = MARGIN
@@ -210,10 +226,23 @@ export class CommentManager {
     el.style.top  = Math.round(top)  + 'px'
   }
 
+  private _positionFloating(el: HTMLElement, tipX: number, tipY: number, elW: number, elH: number): void {
+    const PIN_HALF = 13
+    const GAP      = 10
+    this._clampFloating(
+      el,
+      tipX + PIN_HALF + GAP,
+      tipY - elH / 2 - PIN_HALF,
+      elW,
+      elH,
+      tipX - PIN_HALF - GAP - elW
+    )
+  }
+
   private _bindPanelEvents(): void {
     if (!this._panel) return
 
-    this._panel.querySelector('.ctp-close')?.addEventListener('click', (e) => {
+    this._listen(this._panel.querySelector('.ctp-close'), 'click', (e) => {
       e.stopPropagation()
       this._closeThreadSilent()
     })
@@ -239,30 +268,20 @@ export class CommentManager {
       if (pin) pin.title = `#${comment.number} — ${comment.messages[0]?.text?.slice(0, 60) ?? ''}`
     }
 
-    btn?.addEventListener('click', (e) => { e.stopPropagation(); submit() })
-    input?.addEventListener('keydown', (e: Event) => {
+    this._listen(btn, 'click', (e) => { e.stopPropagation(); submit() })
+    this._listen(input, 'keydown', (e: Event) => {
       const ke = e as KeyboardEvent
       if (ke.key === 'Enter' && !ke.shiftKey) { ke.preventDefault(); submit() }
     })
-    this._panel.addEventListener('click', (e) => e.stopPropagation())
+    this._listen(this._panel, 'click', (e) => e.stopPropagation())
   }
 
   // ── Private: new-comment popup ────────────────────────────────────
 
   private _showPopup(cursorX: number, cursorY: number): void {
     if (!this._popup) return
-    const PW = 288, PH = 140, MARGIN = 12, GAP = 14
-
-    let left = cursorX + GAP
-    let top  = cursorY - PH / 2
-
-    if (left + PW > window.innerWidth  - MARGIN) left = cursorX - PW - GAP
-    if (top  + PH > window.innerHeight - MARGIN) top  = window.innerHeight - PH - MARGIN
-    if (top  < MARGIN) top  = MARGIN
-    if (left < MARGIN) left = MARGIN
-
-    this._popup.style.left    = Math.round(left) + 'px'
-    this._popup.style.top     = Math.round(top)  + 'px'
+    const PW = 288, PH = 140, GAP = 14
+    this._clampFloating(this._popup, cursorX + GAP, cursorY - PH / 2, PW, PH, cursorX - PW - GAP)
     this._popup.style.display = 'flex'
 
     const ta = this._popup.querySelector('textarea') as HTMLTextAreaElement | null
@@ -287,15 +306,15 @@ export class CommentManager {
       this._submitComment(text)
     }
 
-    postBtn?.addEventListener('click',   (e) => { e.stopPropagation(); submit() })
-    cancelBtn?.addEventListener('click', (e) => { e.stopPropagation(); this._hidePopup() })
+    this._listen(postBtn, 'click',   (e) => { e.stopPropagation(); submit() })
+    this._listen(cancelBtn, 'click', (e) => { e.stopPropagation(); this._hidePopup() })
 
-    ta?.addEventListener('keydown', (e: Event) => {
+    this._listen(ta, 'keydown', (e: Event) => {
       const ke = e as KeyboardEvent
       if (ke.key === 'Enter' && !ke.shiftKey) { ke.preventDefault(); submit() }
       if (ke.key === 'Escape') this._hidePopup()
     })
-    this._popup.addEventListener('click', (e) => e.stopPropagation())
+    this._listen(this._popup, 'click', (e) => e.stopPropagation())
   }
 
   private _submitComment(text: string): void {
@@ -335,11 +354,5 @@ export class CommentManager {
   private _renderUser(id: string | null, name?: string | null | undefined): string {
     if (name && name.trim()) return name
     return this._shortId(id)
-  }
-
-  private _safe(str: string): string {
-    const d = document.createElement('div')
-    d.textContent = str
-    return d.innerHTML
   }
 }

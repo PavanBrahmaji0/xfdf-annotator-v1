@@ -10,6 +10,7 @@ export declare class PDFRenderer implements IRenderer {
     private _baseViewports;
     private _pdfPages;
     private _renderTasks;
+    private _renderedCanvases;
     private _pageCount;
     get pageCount(): number;
     load(url: string): Promise<number>;

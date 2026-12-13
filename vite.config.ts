@@ -21,7 +21,7 @@ export default defineConfig({
     // "lib" mode tells Vite to build an importable library rather than
     // a standalone web app. It skips the HTML entry point entirely.
     lib: {
-      entry: resolve(__dirname, 'src/index.ts'),
+      entry: resolve(import.meta.dirname, 'src/index.ts'),
       name: 'XfdfAnnotator',          // Global var name for the UMD bundle
       fileName: 'xfdf-annotator',     // Output: xfdf-annotator.js / .cjs / .umd.js
       formats: ['es', 'cjs', 'umd'],  // ESM for bundlers, CJS for Node, UMD for CDN <script>

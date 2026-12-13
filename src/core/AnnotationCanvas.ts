@@ -10,6 +10,7 @@ import {
   FabricImage,
   FabricObject,
   PencilBrush,
+  Point,
 } from 'fabric'
 import type { TPointerEventInfo, TPointerEvent } from 'fabric'
 import { generateUUID } from '../utils/utils'
@@ -114,21 +115,62 @@ function lineArcPath(dx: number, dy: number, radius = ARC_RADIUS): string {
   return segs.join(' ')
 }
 
+function pointsBounds(points: ReadonlyArray<{ x: number; y: number }>): {
+  minX: number; maxX: number; minY: number; maxY: number
+} {
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
+  for (const p of points) {
+    if (p.x < minX) minX = p.x
+    if (p.x > maxX) maxX = p.x
+    if (p.y < minY) minY = p.y
+    if (p.y > maxY) maxY = p.y
+  }
+  return { minX, maxX, minY, maxY }
+}
+
+function rectBounds(
+  start: { x: number; y: number },
+  end: { x: number; y: number }
+): { left: number; top: number; width: number; height: number } {
+  const dw = end.x - start.x
+  const dh = end.y - start.y
+  return {
+    left: dw >= 0 ? start.x : end.x,
+    top: dh >= 0 ? start.y : end.y,
+    width: Math.abs(dw),
+    height: Math.abs(dh),
+  }
+}
+
+function ellipseBounds(
+  start: { x: number; y: number },
+  end: { x: number; y: number }
+): { left: number; top: number; rx: number; ry: number } {
+  const rx = Math.abs(end.x - start.x)
+  const ry = Math.abs(end.y - start.y)
+  return { left: start.x - rx, top: start.y - ry, rx, ry }
+}
+
 function polygonArcPath(
-  points: ReadonlyArray<{ x: number; y: number }>, radius = ARC_RADIUS,
+  points: ReadonlyArray<{ x: number; y: number }>,
+  bounds: { minX: number; minY: number } = pointsBounds(points),
+  radius = ARC_RADIUS,
 ): string {
   if (points.length < 2) return ''
-  const minX = Math.min(...points.map(p => p.x))
-  const minY = Math.min(...points.map(p => p.y))
-  const local = points.map(p => ({ x: p.x - minX, y: p.y - minY }))
-  const segs: string[] = [`M ${local[0].x.toFixed(2)} ${local[0].y.toFixed(2)}`]
-  for (let i = 0; i < local.length - 1; i++) {
-    _arcEdge(segs, local[i].x, local[i].y, local[i + 1].x, local[i + 1].y, radius, 0)
+  const { minX, minY } = bounds
+  const segs: string[] = [`M ${(points[0].x - minX).toFixed(2)} ${(points[0].y - minY).toFixed(2)}`]
+  for (let i = 0; i < points.length - 1; i++) {
+    _arcEdge(
+      segs,
+      points[i].x - minX, points[i].y - minY,
+      points[i + 1].x - minX, points[i + 1].y - minY,
+      radius, 0,
+    )
   }
   _arcEdge(
     segs,
-    local[local.length - 1].x, local[local.length - 1].y,
-    local[0].x,                  local[0].y,
+    points[points.length - 1].x - minX, points[points.length - 1].y - minY,
+    points[0].x - minX,                 points[0].y - minY,
     radius, 0,
   )
   segs.push('Z')
@@ -143,9 +185,10 @@ export class AnnotationCanvas {
   /** @deprecated read `user.id` instead. */
   get userId(): string { return this.user.id }
 
-  private _pages:      Array<PageState | undefined>
-  private _dirtyPages: Set<number>
-  private _jsonCache:  Map<number, FabricCanvasJSON>
+  private _pages:       Array<PageState | undefined>
+  private _dirtyPages:  Set<number>
+  private _jsonCache:   Map<number, FabricCanvasJSON>
+  private _jsonStrCache: Map<number, string>
 
   currentTool: AnnotationTool = 'select'
   strokeColor  = '#e74c3c'
@@ -166,9 +209,10 @@ export class AnnotationCanvas {
     this.user           = user
     this.onEvent        = onEvent
     this.onCommentPlace = onCommentPlace ?? (() => { /* noop */ })
-    this._pages      = []
-    this._dirtyPages = new Set()
-    this._jsonCache  = new Map()
+    this._pages        = []
+    this._dirtyPages   = new Set()
+    this._jsonCache    = new Map()
+    this._jsonStrCache = new Map()
   }
 
   // ── Page lifecycle ────────────────────────────────────────────────
@@ -217,7 +261,6 @@ export class AnnotationCanvas {
       width:  Math.round(p.baseW * newScale),
       height: Math.round(p.baseH * newScale),
     })
-    p.fc.renderAll()
   }
 
   // Fabric's IText never exits editing on blur, so a click on the toolbar,
@@ -230,10 +273,14 @@ export class AnnotationCanvas {
       const target = e.target as Node | null
       this._pages.forEach((p) => {
         if (!p || (target && p.fc.wrapperEl.contains(target))) return
+        let exited = false
         p.fc.getObjects().forEach((obj) => {
-          if (obj instanceof IText && obj.isEditing) obj.exitEditing()
+          if (obj instanceof IText && obj.isEditing) {
+            obj.exitEditing()
+            exited = true
+          }
         })
-        p.fc.renderAll()
+        if (exited) p.fc.renderAll()
       })
     }
     document.addEventListener('pointerdown', this._outsidePointerHandler, true)
@@ -249,9 +296,10 @@ export class AnnotationCanvas {
       if (p._keyHandler) document.removeEventListener('keydown', p._keyHandler)
       p.fc.dispose()
     })
-    this._pages      = []
-    this._dirtyPages = new Set()
-    this._jsonCache  = new Map()
+    this._pages        = []
+    this._dirtyPages   = new Set()
+    this._jsonCache    = new Map()
+    this._jsonStrCache = new Map()
   }
 
   // ── Tool / style control ──────────────────────────────────────────
@@ -307,9 +355,15 @@ export class AnnotationCanvas {
 
   commitTextEdits(): void {
     this._pages.forEach((page) => {
-      page?.fc.getObjects().forEach((obj) => {
-        if (obj instanceof IText && obj.isEditing) obj.exitEditing()
+      if (!page) return
+      let exited = false
+      page.fc.getObjects().forEach((obj) => {
+        if (obj instanceof IText && obj.isEditing) {
+          obj.exitEditing()
+          exited = true
+        }
       })
+      if (exited) page.fc.renderAll()
     })
   }
 
@@ -393,19 +447,14 @@ export class AnnotationCanvas {
   }
 
   insertImage(fileOrUrl: File | string, pageIndex: number): void {
-    const p = this._pages[pageIndex]
-    if (!p) return
-    if (typeof fileOrUrl === 'string') {
-      void this._placeImage(fileOrUrl, p, pageIndex)
-    } else {
-      const reader   = new FileReader()
-      reader.onload  = (e) => { void this._placeImage(e.target?.result as string, p, pageIndex) }
-      reader.onerror = () => console.error('Failed to read image file')
-      reader.readAsDataURL(fileOrUrl)
-    }
+    this._insertImage(fileOrUrl, pageIndex)
   }
 
   insertImageAt(fileOrUrl: File | string, pageIndex: number, x: number, y: number): void {
+    this._insertImage(fileOrUrl, pageIndex, x, y)
+  }
+
+  private _insertImage(fileOrUrl: File | string, pageIndex: number, x?: number, y?: number): void {
     const p = this._pages[pageIndex]
     if (!p) return
     if (typeof fileOrUrl === 'string') {
@@ -433,25 +482,13 @@ export class AnnotationCanvas {
 
       this._attachMeta(img as AnnotationObject, 'image', pageIndex)
       img.selectable = this.mode === 'edit' && this.currentTool === 'select'
-      img.evented    = this.mode === 'edit'
+      img.evented    = this.mode === 'edit' && (this.currentTool === 'select' || this.currentTool === 'eraser')
 
       p.fc.add(img)
       p.fc.setActiveObject(img)
       p.fc.renderAll()
 
-      const meta = img as AnnotationObject
-      const imgEntry: ActivityEntry = {
-        id:          meta.objectId ?? generateUUID(),
-        description: `Inserted image on page ${pageIndex + 1}`,
-        action:      'added',
-        tool:        'image',
-        userId:      this.user.id,
-        userName:    this.user.displayName,
-        timestamp:   meta.timestamp ?? Date.now(),
-        pageIndex,
-      }
-      if (meta.objectId !== undefined) imgEntry.objectId = meta.objectId
-      this.onEvent(imgEntry)
+      this._fireEvent('added', 'image', img as AnnotationObject, pageIndex, `Inserted image on page ${pageIndex + 1}`)
     } catch (err) {
       console.error('Failed to load image:', err)
     }
@@ -459,53 +496,144 @@ export class AnnotationCanvas {
 
   // ── Serialization ─────────────────────────────────────────────────
 
+  private _getPageJSON(pageIndex: number, p: PageState): FabricCanvasJSON {
+    if (!this._dirtyPages.has(pageIndex) && this._jsonCache.has(pageIndex)) {
+      return this._jsonCache.get(pageIndex)!
+    }
+    // fabric 7: toJSON() takes no args; use toObject(propertiesToInclude) for custom props
+    const json = p.fc.toObject(CUSTOM_PROPS) as FabricCanvasJSON
+    this._jsonCache.set(pageIndex, json)
+    this._jsonStrCache.delete(pageIndex)
+    this._dirtyPages.delete(pageIndex)
+    return json
+  }
+
+  private _getPageJSONString(pageIndex: number, p: PageState): string {
+    const json = this._getPageJSON(pageIndex, p)
+    let str = this._jsonStrCache.get(pageIndex)
+    if (str === undefined) {
+      str = JSON.stringify(json)
+      this._jsonStrCache.set(pageIndex, str)
+    }
+    return str
+  }
+
   toJSON(): Array<{ pageIndex: number; canvasJSON: FabricCanvasJSON | null }> {
     return this._pages.map((p, i) => {
       if (!p) return { pageIndex: i, canvasJSON: null }
-      if (!this._dirtyPages.has(i) && this._jsonCache.has(i)) {
-        return { pageIndex: i, canvasJSON: this._jsonCache.get(i) ?? null }
-      }
-      // fabric 7: toJSON() takes no args; use toObject(propertiesToInclude) for custom props
-      const json = p.fc.toObject(CUSTOM_PROPS) as FabricCanvasJSON
-      this._jsonCache.set(i, json)
-      this._dirtyPages.delete(i)
-      return { pageIndex: i, canvasJSON: json }
+      return { pageIndex: i, canvasJSON: this._getPageJSON(i, p) }
     })
+  }
+
+  /** Serialise pages along with cached JSON strings to skip duplicate stringify work. */
+  toJSONWithStrings(): Array<{ pageIndex: number; canvasJSON: FabricCanvasJSON | null; canvasJSONString?: string }> {
+    return this._pages.map((p, i) => {
+      if (!p) return { pageIndex: i, canvasJSON: null }
+      const canvasJSONString = this._getPageJSONString(i, p)
+      return { pageIndex: i, canvasJSON: this._jsonCache.get(i) ?? null, canvasJSONString }
+    })
+  }
+
+  /** Capture immutable JSON-string snapshots for fast in-memory undo/redo. */
+  getPageSnapshots(): Array<{ pageIndex: number; jsonStr: string }> {
+    const out: Array<{ pageIndex: number; jsonStr: string }> = []
+    for (let i = 0; i < this._pages.length; i++) {
+      const p = this._pages[i]
+      if (p) out.push({ pageIndex: i, jsonStr: this._getPageJSONString(i, p) })
+    }
+    return out
+  }
+
+  private async _loadPageJSON(
+    p: PageState,
+    pageIndex: number,
+    canvasJSON: FabricCanvasJSON,
+    jsonStr?: string
+  ): Promise<void> {
+    await p.fc.loadFromJSON(
+      canvasJSON as unknown as Record<string, unknown>,
+      <T>(serialized: Record<string, unknown>, instance: T | undefined) => {
+        if (!instance) return
+        CUSTOM_PROPS.forEach((prop) => {
+          if (serialized[prop] !== undefined) {
+            (instance as unknown as Record<string, unknown>)[prop] = serialized[prop]
+          }
+        })
+      }
+    )
+
+    this._syncObjectInteractivity(p.fc)
+    p.fc.renderAll()
+    this._jsonCache.set(pageIndex, canvasJSON)
+    if (jsonStr !== undefined) {
+      this._jsonStrCache.set(pageIndex, jsonStr)
+    } else {
+      this._jsonStrCache.delete(pageIndex)
+    }
+    this._dirtyPages.delete(pageIndex)
+  }
+
+  private _clearOmittedPages(seenPages: Set<number>): void {
+    for (let i = 0; i < this._pages.length; i++) {
+      if (seenPages.has(i)) continue
+      const p = this._pages[i]
+      if (!p) continue
+      if (p.fc.getObjects().length > 0) {
+        p.fc.clear()
+        p.fc.renderAll()
+      }
+      this._dirtyPages.delete(i)
+      this._jsonCache.delete(i)
+      this._jsonStrCache.delete(i)
+    }
+  }
+
+  async loadFromSnapshots(snapshots: Array<{ pageIndex: number; jsonStr: string }>): Promise<void> {
+    const seen = new Set<number>()
+    const promises = snapshots.map(async ({ pageIndex, jsonStr }) => {
+      seen.add(pageIndex)
+      const p = this._pages[pageIndex]
+      if (!p) return
+      if (!this._dirtyPages.has(pageIndex) && this._jsonStrCache.get(pageIndex) === jsonStr) {
+        return
+      }
+      const canvasJSON = JSON.parse(jsonStr) as FabricCanvasJSON
+      await this._loadPageJSON(p, pageIndex, canvasJSON, jsonStr)
+    })
+    await Promise.all(promises)
+    this._clearOmittedPages(seen)
   }
 
   async loadFromData(pagesData: Array<{ pageIndex: number; canvasJSON: FabricCanvasJSON }>): Promise<void> {
-    this._dirtyPages.clear()
-    this._jsonCache.clear()
-
+    const seen = new Set<number>()
     const promises = pagesData.map(async ({ pageIndex, canvasJSON }) => {
       if (!canvasJSON) return
+      seen.add(pageIndex)
       const p = this._pages[pageIndex]
       if (!p) return
-
-      await p.fc.loadFromJSON(
-        canvasJSON as unknown as Record<string, unknown>,
-        <T>(serialized: Record<string, unknown>, instance: T | undefined) => {
-          if (!instance) return
-          CUSTOM_PROPS.forEach((prop) => {
-            if (serialized[prop] !== undefined) {
-              (instance as unknown as Record<string, unknown>)[prop] = serialized[prop]
-            }
-          })
-        }
-      )
-
-      const isEdit = this.mode === 'edit'
-      p.fc.getObjects().forEach((obj) => {
-        obj.selectable = isEdit && this.currentTool === 'select'
-        obj.evented    = isEdit
-      })
-      p.fc.renderAll()
-      this._jsonCache.set(pageIndex, canvasJSON)
+      if (!this._dirtyPages.has(pageIndex) && p.fc.getObjects().length === 0 && canvasJSON.objects.length === 0) {
+        this._jsonCache.set(pageIndex, canvasJSON)
+        this._jsonStrCache.delete(pageIndex)
+        return
+      }
+      await this._loadPageJSON(p, pageIndex, canvasJSON)
     })
     await Promise.all(promises)
+    this._clearOmittedPages(seen)
   }
 
   // ── Private: tool application ─────────────────────────────────────
+
+  private _syncObjectInteractivity(fc: Canvas): void {
+    const isEdit = this.mode === 'edit'
+    const selectable = isEdit && this.currentTool === 'select'
+    const evented    = isEdit && (this.currentTool === 'select' || this.currentTool === 'eraser')
+    fc.getObjects().forEach((obj) => {
+      if ((obj as AnnotationObject)._helper) return
+      obj.selectable = selectable
+      obj.evented    = evented
+    })
+  }
 
   private _applyToolTo(fc: Canvas): void {
     if (this.mode === 'view') { this._applyModeTo(fc); return }
@@ -536,22 +664,14 @@ export class AnnotationCanvas {
       fc.hoverCursor   = 'move'
     }
 
-    fc.getObjects().forEach((obj) => {
-      if ((obj as AnnotationObject)._helper) return
-      obj.selectable = (tool === 'select')
-      obj.evented    = (tool === 'select' || tool === 'eraser')
-    })
+    this._syncObjectInteractivity(fc)
     fc.renderAll()
   }
 
   private _applyModeTo(fc: Canvas): void {
     fc.isDrawingMode = false
     fc.selection     = false
-    fc.getObjects().forEach((obj) => {
-      if ((obj as AnnotationObject)._helper) return
-      obj.selectable = false
-      obj.evented    = false
-    })
+    this._syncObjectInteractivity(fc)
     fc.renderAll()
   }
 
@@ -617,14 +737,14 @@ export class AnnotationCanvas {
         if (this.currentTool === 'polygon' && poly.active && poly.rubberband) {
           const ptr = opt.scenePoint
           poly.rubberband.set({ x2: ptr.x, y2: ptr.y })
-          fc.renderAll()
+          fc.requestRenderAll()
         }
         return
       }
 
       const ptr = opt.scenePoint
       if (draw.start) this._updateShapePreview(draw.shape, this.currentTool, draw.start, { x: ptr.x, y: ptr.y })
-      fc.renderAll()
+      fc.requestRenderAll()
     })
 
     fc.on('mouse:up', (opt: TPointerEventInfo) => {
@@ -741,29 +861,12 @@ export class AnnotationCanvas {
     current: { x: number; y: number }
   ): void {
     if (tool === 'rectangle') {
-      const dw = current.x - start.x
-      const dh = current.y - start.y
-      shape.set({
-        left:   dw >= 0 ? start.x : current.x,
-        top:    dh >= 0 ? start.y : current.y,
-        width:  Math.abs(dw),
-        height: Math.abs(dh),
-        originX: 'left',
-        originY: 'top',
-      })
+      shape.set({ ...rectBounds(start, current), originX: 'left', originY: 'top' })
     } else if (tool === 'circle') {
-      const rx = Math.abs(current.x - start.x)
-      const ry = Math.abs(current.y - start.y)
-      ;(shape as Ellipse).set({
-        left: start.x - rx,
-        top:  start.y - ry,
-        rx,
-        ry,
-      })
+      (shape as Ellipse).set(ellipseBounds(start, current))
     } else if (tool === 'line' || tool === 'arrow') {
       (shape as Line).set({ x2: current.x, y2: current.y })
     }
-    shape.setCoords()
   }
 
   // ── Private: final shape ──────────────────────────────────────────
@@ -805,35 +908,24 @@ export class AnnotationCanvas {
         strokeLineCap: 'round',
         strokeLineJoin: 'round',
       })
-      arc.setPositionByOrigin({ x: cx, y: cy } as never, 'center', 'center')
+      arc.setPositionByOrigin(new Point(cx, cy), 'center', 'center')
       arc.setCoords()
       return arc
     }
 
     switch (tool) {
-      case 'rectangle': {
-        const dw = end.x - start.x
-        const dh = end.y - start.y
+      case 'rectangle':
         return new Rect({
           ...base,
-          left:   dw >= 0 ? start.x : end.x,
-          top:    dh >= 0 ? start.y : end.y,
-          width:  Math.abs(dw),
-          height: Math.abs(dh),
+          ...rectBounds(start, end),
           originX: 'left', originY: 'top',
         })
-      }
-      case 'circle': {
-        const rx = Math.abs(end.x - start.x)
-        const ry = Math.abs(end.y - start.y)
+      case 'circle':
         return new Ellipse({
           ...base,
-          left: start.x - rx,
-          top:  start.y - ry,
-          rx, ry,
+          ...ellipseBounds(start, end),
           originX: 'left', originY: 'top',
         })
-      }
       case 'line':
         return new Line([start.x, start.y, end.x, end.y], {
           ...base, fill: null, strokeLineCap: 'round',
@@ -987,14 +1079,11 @@ export class AnnotationCanvas {
     if (this.lineStyle === 'arc') {
       // Arc-cloud border: emit local-coord arc-chain path, centre the
       // resulting Path on the polygon's bounding-box centre.
-      const minX = Math.min(...poly.points.map(p => p.x))
-      const maxX = Math.max(...poly.points.map(p => p.x))
-      const minY = Math.min(...poly.points.map(p => p.y))
-      const maxY = Math.max(...poly.points.map(p => p.y))
-      const cx = (minX + maxX) / 2
-      const cy = (minY + maxY) / 2
+      const bounds = pointsBounds(poly.points)
+      const cx = (bounds.minX + bounds.maxX) / 2
+      const cy = (bounds.minY + bounds.maxY) / 2
 
-      const pathData = polygonArcPath(poly.points)
+      const pathData = polygonArcPath(poly.points, bounds)
       const arc = new Path(pathData, {
         stroke: this.strokeColor, strokeWidth: this.strokeWidth,
         fill, strokeDashArray: dash,
@@ -1002,7 +1091,7 @@ export class AnnotationCanvas {
         strokeUniform: true,
         selectable: false, evented: false,
       })
-      arc.setPositionByOrigin({ x: cx, y: cy } as never, 'center', 'center')
+      arc.setPositionByOrigin(new Point(cx, cy), 'center', 'center')
       arc.setCoords()
       finalShape = arc
     } else {
@@ -1072,23 +1161,25 @@ export class AnnotationCanvas {
     obj.actionType = 'draw'
     obj.tool       = tool
     obj.pageIndex  = pageIndex
-    this._dirtyPages.add(pageIndex)
+    this._markDirty(pageIndex)
   }
 
   private _markDirty(pageIndex: number): void {
     this._dirtyPages.add(pageIndex)
+    this._jsonStrCache.delete(pageIndex)
   }
 
   private _fireEvent(
     action:    string,
     tool:      string,
     obj:       AnnotationObject,
-    pageIndex: number
+    pageIndex: number,
+    descriptionOverride?: string
   ): void {
     const id = obj.objectId ?? generateUUID()
     const base: ActivityEntry = {
       id,
-      description: `${action === 'added' ? 'Drew' : 'Removed'} ${tool} on page ${pageIndex + 1}`,
+      description: descriptionOverride ?? `${action === 'added' ? 'Drew' : 'Removed'} ${tool} on page ${pageIndex + 1}`,
       action,
       tool,
       userId:    this.user.id,

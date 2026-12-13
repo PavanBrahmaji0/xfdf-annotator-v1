@@ -9,6 +9,7 @@ interface CommentManagerOptions {
 export declare class CommentManager {
     private _user;
     private _pagesContainerId;
+    private _pagesContainer;
     private _comments;
     private _pinEls;
     private _counter;
@@ -17,6 +18,7 @@ export declare class CommentManager {
     private _pendingPlacement;
     private _panel;
     private _popup;
+    private _unbindFns;
     constructor({ user, pagesContainerId, threadPanelId, newPopupId }: CommentManagerOptions);
     startPlacement(pageIndex: number, baseX: number, baseY: number, nativeEvent: MouseEvent): void;
     repositionAll(scale: number): void;
@@ -25,6 +27,8 @@ export declare class CommentManager {
     closeThread(): void;
     rebuildPins(scale: number): void;
     clearAll(): void;
+    destroy(): void;
+    private _listen;
     toJSON(): XFDFCommentsState;
     fromJSON(data: XFDFCommentsState, scale: number): void;
     private _closeThreadSilent;
@@ -34,6 +38,7 @@ export declare class CommentManager {
     private _renderThread;
     private _repositionOpenPanel;
     private _pinTipClientPos;
+    private _clampFloating;
     private _positionFloating;
     private _bindPanelEvents;
     private _showPopup;
@@ -47,6 +52,5 @@ export declare class CommentManager {
      * XFDF (saved before userName was added) still renders.
      */
     private _renderUser;
-    private _safe;
 }
 export {};

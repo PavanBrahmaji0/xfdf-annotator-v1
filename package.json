@@ -16,7 +16,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/syedhaffiz/xfdf-annotator-v1.git"
+    "url": "https://github.com/PavanBrahmaji0/xfdf-annotator-v1.git"
   },
   "type": "module",
   "main": "./dist/xfdf-annotator.cjs",

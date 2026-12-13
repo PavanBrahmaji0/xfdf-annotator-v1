@@ -8,12 +8,38 @@ export function generateUUID(): string {
   })
 }
 
-export function debounce<T extends (...args: unknown[]) => unknown>(fn: T, delay: number): (...args: Parameters<T>) => void {
+export type DebouncedFunction<T extends (...args: never[]) => unknown> =
+  ((...args: Parameters<T>) => void) & { cancel: () => void }
+
+export function debounce<T extends (...args: never[]) => unknown>(fn: T, delay: number): DebouncedFunction<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
-  return (...args: Parameters<T>) => {
+  const debounced = ((...args: Parameters<T>) => {
     clearTimeout(timer)
-    timer = setTimeout(() => fn(...args), delay)
+    timer = setTimeout(() => {
+      timer = undefined
+      fn(...args)
+    }, delay)
+  }) as DebouncedFunction<T>
+  debounced.cancel = () => {
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      timer = undefined
+    }
   }
+  return debounced
+}
+
+const HTML_ESCAPE_MAP: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+}
+
+/** Fast pure-string HTML/attribute escaping without DOM node allocation. */
+export function escapeHTML(str: string): string {
+  return str.replace(/[&<>"']/g, (ch) => HTML_ESCAPE_MAP[ch])
 }
 
 export function formatTime(ts: number): string {
@@ -37,7 +63,7 @@ export function toPdfDate(ts: number): string {
   )
 }
 
-export function fromPdfDate(str: string): number {
+export function fromPdfDate(str: string | null | undefined): number {
   if (!str) return Date.now()
   const m = str.match(/^D:(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})/)
   if (m) {

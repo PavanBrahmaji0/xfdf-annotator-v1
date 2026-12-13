@@ -5,6 +5,7 @@
  */
 
 import type { ActivityEntry } from '../types/index'
+import { toPdfDate, fromPdfDate } from './utils'
 
 const XFDF_NS = 'http://ns.adobe.com/xfdf/'
 const EXT_NS  = 'http://xfdf-annotator.example.com/ext/1.0'
@@ -49,6 +50,8 @@ export interface XFDFPageInput {
   pageIndex: number
   pageHPts: number
   canvasJSON: FabricCanvasJSON | null
+  /** Optional pre-serialised JSON string to skip redundant `JSON.stringify`. */
+  canvasJSONString?: string
 }
 
 export interface XFDFCommentMessage {
@@ -93,12 +96,21 @@ export interface ParsedXFDF {
 
 // ── XML string helpers ─────────────────────────────────────────────
 
+const XML_ESCAPE_MAP: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+}
+
 function esc(s: string | number | null | undefined): string {
-  return String(s ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
+  const str = String(s ?? '')
+  return str.replace(/[&<>"]/g, (ch) => XML_ESCAPE_MAP[ch])
+}
+
+/** Wrap text in a CDATA section, safely splitting any embedded `]]>` sequence. */
+function cdata(s: string): string {
+  return `<![CDATA[${s.includes(']]>') ? s.replace(/]]>/g, ']]]]><![CDATA[>') : s}]]>`
 }
 
 function r(v: number): number { return Math.round(v * 100) / 100 }
@@ -114,22 +126,6 @@ function rectStr(x1: number, y1: number, x2: number, y2: number, pageH: number):
 
 function ptStr(x: number, y: number, pageH: number): string {
   return `${r(x)},${r(flipY(y, pageH))}`
-}
-
-function toPdfDate(ts: number): string {
-  const d = new Date(ts)
-  const p = (n: number, w = 2): string => String(n).padStart(w, '0')
-  return (
-    `D:${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}` +
-    `${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`
-  )
-}
-
-function fromPdfDate(str: string | null): number {
-  if (!str) return Date.now()
-  const m = str.match(/^D:(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})/)
-  if (m) return new Date(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}`).getTime()
-  return new Date(str).getTime() || Date.now()
 }
 
 // ── Common annotation attributes ──────────────────────────────────
@@ -221,12 +217,20 @@ function serObjStr(obj: FabricSerializedObject, pageIndex: number, pageH: number
     case 'polygon': {
       if (!obj.points?.length) return ''
       const lx = obj.left ?? 0, ly = obj.top ?? 0
-      const verts = obj.points.map((p) => ptStr(p.x + lx, p.y + ly, pageH)).join(';')
-      const xs = obj.points.map((p) => p.x + lx)
-      const ys = obj.points.map((p) => p.y + ly)
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+      const vertParts: string[] = []
+      for (const p of obj.points) {
+        const px = p.x + lx
+        const py = p.y + ly
+        if (px < minX) minX = px
+        if (px > maxX) maxX = px
+        if (py < minY) minY = py
+        if (py > maxY) maxY = py
+        vertParts.push(ptStr(px, py, pageH))
+      }
       return (
-        `<polygon${ca} rect="${rectStr(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys), pageH)}"` +
-        ` vertices="${esc(verts)}"/>`
+        `<polygon${ca} rect="${rectStr(minX, minY, maxX, maxY, pageH)}"` +
+        ` vertices="${vertParts.join(';')}"/>`
       )
     }
     case 'text': {
@@ -264,10 +268,10 @@ export function toXFDF({ docId, pages, comments, log }: XFDFInput): string {
   parts.push('</annots>')
 
   parts.push('<ext:canvas-data>')
-  for (const { pageIndex, canvasJSON } of pages) {
-    if (!canvasJSON) continue
-    const json = JSON.stringify(canvasJSON)
-    parts.push(`<ext:page index="${pageIndex}"><![CDATA[${json}]]></ext:page>`)
+  for (const { pageIndex, canvasJSON, canvasJSONString } of pages) {
+    if (!canvasJSON && canvasJSONString === undefined) continue
+    const json = canvasJSONString ?? JSON.stringify(canvasJSON)
+    parts.push(`<ext:page index="${pageIndex}">${cdata(json)}</ext:page>`)
   }
   parts.push('</ext:canvas-data>')
 
@@ -294,7 +298,7 @@ export function toXFDF({ docId, pages, comments, log }: XFDFInput): string {
   }
 
   if (log?.length) {
-    parts.push(`<ext:log><![CDATA[${JSON.stringify(log)}]]></ext:log>`)
+    parts.push(`<ext:log>${cdata(JSON.stringify(log))}</ext:log>`)
   }
 
   parts.push('</xfdf>')
@@ -422,8 +426,14 @@ function parseStandardAnnots(
         canvas.objects.push({ ...base, tool: 'circle', left: s.x, top: s.y, rx: s.w / 2, ry: s.h / 2 })
         break
       case 'line': {
-        const parse2 = (a: string | null): number[] | null =>
-          a ? a.split(',').map(Number) : null
+        const parse2 = (a: string | null): [number, number] | null => {
+          if (!a) return null
+          const comma = a.indexOf(',')
+          if (comma === -1) return null
+          const x = Number(a.slice(0, comma))
+          const y = Number(a.slice(comma + 1))
+          return Number.isFinite(x) && Number.isFinite(y) ? [x, y] : null
+        }
         const l1 = parse2(el.getAttribute('l1'))
         const l2 = parse2(el.getAttribute('l2'))
         if (l1 && l2) {
@@ -439,10 +449,7 @@ function parseStandardAnnots(
       case 'ink': {
         const gEl = el.getElementsByTagNameNS(XFDF_NS, 'gesture')[0]
         if (!gEl) break
-        const pts = (gEl.textContent ?? '')
-          .split(';')
-          .map((seg) => { const [x, y] = seg.split(',').map(Number); return { x, y: s.estH - y } })
-          .filter((p) => !isNaN(p.x))
+        const pts = parsePointList(gEl.textContent ?? '', s.estH)
         if (pts.length < 2) break
         canvas.objects.push({
           ...base, tool: 'freehand', left: 0, top: 0,
@@ -453,10 +460,7 @@ function parseStandardAnnots(
       case 'polygon': {
         const vertsStr = el.getAttribute('vertices')
         if (!vertsStr) break
-        const points = vertsStr
-          .split(';')
-          .map((seg) => { const [x, y] = seg.split(',').map(Number); return { x, y: s.estH - y } })
-          .filter((p) => !isNaN(p.x))
+        const points = parsePointList(vertsStr, s.estH)
         if (points.length >= 3) {
           canvas.objects.push({ ...base, tool: 'polygon', points, left: 0, top: 0 })
         }
@@ -469,4 +473,18 @@ function parseStandardAnnots(
     pageIndex: parseInt(idx, 10),
     canvasJSON: json,
   }))
+}
+
+function parsePointList(raw: string, estH: number): FabricPoint[] {
+  const pts: FabricPoint[] = []
+  for (const seg of raw.split(';')) {
+    const comma = seg.indexOf(',')
+    if (comma === -1) continue
+    const x = Number(seg.slice(0, comma))
+    const y = Number(seg.slice(comma + 1))
+    if (Number.isFinite(x) && Number.isFinite(y)) {
+      pts.push({ x, y: estH - y })
+    }
+  }
+  return pts
 }

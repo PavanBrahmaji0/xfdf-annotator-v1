@@ -17,6 +17,7 @@ export declare class AnnotationCanvas {
     private _pages;
     private _dirtyPages;
     private _jsonCache;
+    private _jsonStrCache;
     currentTool: AnnotationTool;
     strokeColor: string;
     strokeWidth: number;
@@ -65,15 +66,36 @@ export declare class AnnotationCanvas {
     private _applyFillToSelection;
     insertImage(fileOrUrl: File | string, pageIndex: number): void;
     insertImageAt(fileOrUrl: File | string, pageIndex: number, x: number, y: number): void;
+    private _insertImage;
     private _placeImage;
+    private _getPageJSON;
+    private _getPageJSONString;
     toJSON(): Array<{
         pageIndex: number;
         canvasJSON: FabricCanvasJSON | null;
     }>;
+    /** Serialise pages along with cached JSON strings to skip duplicate stringify work. */
+    toJSONWithStrings(): Array<{
+        pageIndex: number;
+        canvasJSON: FabricCanvasJSON | null;
+        canvasJSONString?: string;
+    }>;
+    /** Capture immutable JSON-string snapshots for fast in-memory undo/redo. */
+    getPageSnapshots(): Array<{
+        pageIndex: number;
+        jsonStr: string;
+    }>;
+    private _loadPageJSON;
+    private _clearOmittedPages;
+    loadFromSnapshots(snapshots: Array<{
+        pageIndex: number;
+        jsonStr: string;
+    }>): Promise<void>;
     loadFromData(pagesData: Array<{
         pageIndex: number;
         canvasJSON: FabricCanvasJSON;
     }>): Promise<void>;
+    private _syncObjectInteractivity;
     private _applyToolTo;
     private _applyModeTo;
     private _setupEvents;
